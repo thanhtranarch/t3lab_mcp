@@ -1,4 +1,5 @@
-"""T3Lab MCP Settings: connect AI apps to a T3Lab MCP and choose what they may do there.
+"""T3Lab MCP Connection (the add-in's MCP Connection button; called MCP Settings before): connect AI apps to a T3Lab MCP,
+check their state, and choose what they may do there.
 
     python -I t3lab_mcp_settings.py [--host=Revit] [--tab=settings] the window (or: python -I bridge.py settings)
     python -I t3lab_mcp_settings.py --host=Revit --dump          the settings as JSON
@@ -6,11 +7,12 @@
 
 Same file in T3Lab Revit / CAD / SketchUp / Archicad / Tekla MCP (docs/agent-cursors-ui.md): a short version of T3Lab Lite's
 MCP Control, for one app: --host, else the app of the folder this file is in (%APPDATA%/T3LabCAD -> AutoCAD, a
-checkout -> its bridge). Two tabs:
+checkout -> its bridge). Window title: TITLE. Two tabs:
     Connect    one row per AI app on this PC (Claude = Claude Desktop + Claude Code), its state read from its config file
                (register_mcp.py --check --json): Connected, Update (an old entry), Connect, Failed + Retry. Connect all /
                a row's button runs register_mcp.py for that app, then reads the file again: a row is Connected only when
-               the entry there is the one wanted. Remove all, Check again, Copy config (for an app not listed).
+               the entry there is the one wanted. Remove all, Check again, Details (each app's config files, state and
+               what the last run did), Copy config and Show (the entry for an app not listed).
     Settings   what AI apps may do (tier), blocked tools, the longest wait for a turn, the audit log, pause, start with the app,
                and the look of this window and the Agent Bar (theme)
 Saved in %APPDATA%/<data folder>/settings.json (keys this version does not know are kept). Every bridge of that app reads it
@@ -40,6 +42,7 @@ import threading
 import time
 
 APPDATA = os.environ.get("APPDATA") or os.path.expanduser("~")
+TITLE = "MCP Connection"                                  # the window, and the add-in's button that opens it
 # name -> data folder, MCP server name, the experimental tool, files the app reads
 HOSTS = {
     "Revit": dict(folder="T3LabRevit", server="t3lab-revit-mcp", code="send_code_to_revit (Python in Revit)", pause=False, autostart=True),
@@ -526,6 +529,32 @@ def summary(views, ran=False):
     return ", ".join(words)
 
 
+DETAIL_MARK = {"connected": "OK  ", "stale": "OLD ", "needs_quit": "QUIT", "error": "FAIL", "not_connected": "--  "}
+
+
+def details_text(recs, written=None):
+    """Details: each AI app found, its state and config file(s), and what the last run wrote there (register_mcp.py's
+    words, as the results console of the old window showed them). recs: check records by client; written: last results."""
+    written = written or {}
+    lines = []
+    for _, _, clients, _ in UI_ROWS:
+        for c in clients:
+            rec = recs.get(c) or {}
+            if not rec or (rec.get("status") == "not_found" and c not in written):
+                continue
+            status = rec.get("status") or "unknown"
+            reason = rec.get("reason") or ""
+            lines.append("{} {:<20} {}{}".format(DETAIL_MARK.get(status, "..  "), rec.get("label") or c, status.replace("_", " "),
+                                                 " - " + reason if reason else ""))
+            paths = [f.get("path") for f in rec.get("files") or [] if f.get("path")] or [rec.get("path")] * bool(rec.get("path"))
+            lines += ["       " + p for p in paths]
+            w = written.get(c)
+            if w:
+                lines.append("       last run: {}{}".format((w.get("status") or "").replace("_", " "),
+                                                         " - " + w["detail"] if w.get("detail") else ""))
+    return "\n".join(lines) or "No AI app found on this PC"
+
+
 def connect_row(host, row, mode="register", appdata=None, before=None):
     """Connect (or remove) one row's apps, then read their files again: (view, check records, write results, reason)."""
     clients = list(ROW[row][2])
@@ -597,7 +626,7 @@ def run(host, tab="connect"):
     P = PALETTES[theme]
     h = HOSTS[host]
     root = tk.Tk()
-    root.title("T3Lab {} MCP".format(host))
+    root.title("T3Lab {} {}".format(host, TITLE))
     root.configure(bg=P["canvas"])
     families = set(tkfont.families(root))
     ui = next((f for f in ("Inter", "Segoe UI Variable Text", "Segoe UI", "Helvetica Neue", "DejaVu Sans") if f in families), "TkDefaultFont")
@@ -608,7 +637,7 @@ def run(host, tab="connect"):
 
     def S(v):
         return int(round(v * px))
-    state = {"busy": False, "tab": None, "views": {}, "recs": {}, "confirm": None}
+    state = {"busy": False, "tab": None, "views": {}, "recs": {}, "written": {}, "confirm": None}
     jobs = queue.Queue()
     images = []                                   # Tk drops an image Python no longer holds
 
@@ -836,7 +865,7 @@ def run(host, tab="connect"):
         tk.Label(head, image=mark, bg=P["s1"], bd=0).pack(side="left")
     else:
         label(head, "T3Lab", F["title"]).pack(side="left")
-    label(head, "{} MCP".format(host), F["title"]).pack(side="left", padx=(S(8), 0))
+    label(head, "{} {}".format(host, TITLE), F["title"]).pack(side="left", padx=(S(8), 0))
     ready = bridge is not None and script is not None
     chip = Box(head, P["s2"], S(12), pad=0)
     chip_row = tk.Frame(chip.inner, bg=P["s2"])
@@ -882,7 +911,40 @@ def run(host, tab="connect"):
     rows_box = tk.Frame(apps, bg=P["s2"])
     rows_box.pack(fill="x", pady=(S(6), 0))
     missing_line = label(apps, "", F["small"], P["t3"], wrap=True)
+    details_holder = tk.Frame(apps, bg=P["s2"])            # Details: hidden until asked for
+    details_holder.pack(fill="x")
     widgets = {}
+
+    def mono_box(parent, lines):
+        """Read-only mono text on s3 (selectable, scrolls with the wheel): the Details and the config entry."""
+        box = Box(parent, P["s3"], S(8))
+        text = tk.Text(box.inner, height=lines, wrap="word", font=F["mono"], relief="flat", bd=0, bg=P["s3"], fg=P["t2"],
+                       padx=S(10), pady=S(8), highlightthickness=0, selectbackground=P["select"], selectforeground=P["text"],
+                       insertbackground=P["s3"], cursor="arrow")
+        text.pack(fill="x")
+        text.configure(state="disabled")
+        return box, text
+
+    def set_text(text, value, most=12):
+        """The text, and as many lines as it takes once wrapped (up to most; the wheel scrolls the rest)."""
+        text.configure(state="normal")
+        text.delete("1.0", "end")
+        text.insert("1.0", value)
+        text.configure(state="disabled")
+        root.update_idletasks()
+        try:
+            shown = text.count("1.0", "end", "displaylines")
+            shown = shown[0] if isinstance(shown, tuple) else shown
+        except (tk.TclError, TypeError, IndexError):
+            shown = None
+        text.configure(height=max(1, min(most, shown or value.count("\n") + 1)))
+
+    def fit_height():
+        """Taller when what is shown needs more room than the window has (more rows, Details, the config entry)."""
+        root.update_idletasks()
+        need = tile.inner.winfo_reqheight() + S(12)
+        if state.get("sized") and need > root.winfo_height():
+            root.geometry("{}x{}".format(root.winfo_width(), need))
 
     def build_row(key, first):
         _, name, _, logo = ROW[key]
@@ -946,21 +1008,33 @@ def run(host, tab="connect"):
             if shown:
                 line(rows_box).pack(fill="x")
             missing_line.configure(text="Not on this PC: " + ", ".join(gone))
-            missing_line.pack(fill="x", pady=(S(6), S(2)))
-        root.update_idletasks()                       # more rows than the window was sized for: taller
-        if state.get("sized") and root.winfo_reqheight() > root.winfo_height():
-            root.geometry("{}x{}".format(root.winfo_width(), root.winfo_reqheight()))
+            missing_line.pack(fill="x", pady=(S(6), S(2)), before=details_holder)
+        fit_height()                                  # more rows than the window was sized for: taller
 
     other = card(page)
     other_right, _ = card_head(other, "Other AI apps", "MCP config for an app not listed above")
+    snippet_box, snippet_text = mono_box(other, len(config_snippet(host).splitlines()))   # Show: the entry itself
 
     def copy_snippet():
         root.clipboard_clear()
         root.clipboard_append(config_snippet(host))
         copy_btn.set("Copied")
         root.after(1500, lambda: copy_btn.set("Copy config"))
+
+    def toggle_snippet():
+        state["snippet"] = not state.get("snippet")
+        if not state["snippet"]:
+            snippet_box.pack_forget()
+            show_btn.set("Show")
+        else:
+            snippet_box.pack(fill="x", pady=(S(8), 0))
+            set_text(snippet_text, config_snippet(host), 16)
+            show_btn.set("Hide")
+        fit_height()
     copy_btn = Pill(other_right, "Copy config", copy_snippet, "small")
-    copy_btn.pack()
+    copy_btn.pack(side="right")
+    show_btn = Pill(other_right, "Show", toggle_snippet, "ghost")
+    show_btn.pack(side="right", padx=(0, S(4)))
 
     cfoot = feet["connect"]
     cbtns = tk.Frame(cfoot, bg=P["s1"])
@@ -1000,6 +1074,7 @@ def run(host, tab="connect"):
                     state["recs"] = recs
                     state["views"] = {k: row_view(k, recs) for k, *_ in UI_ROWS}
                     lay_rows()
+                    show_details()
                     set_line(after_text or summary(state["views"]))
                 lock(False)
             in_ui(done)
@@ -1026,8 +1101,9 @@ def run(host, tab="connect"):
                                       else os.path.basename(rec.get("path") or ""))
                 in_ui(lambda k=key, i=i, what=what: (show_row(k, busy="writing"), set_line("{} {} of {}: {}".format(
                     "Removing" if mode == "remove" else "Writing", i + 1, len(keys), what.strip()))))
-                view, recs, _, _ = connect_row(host, key, mode, before=(state["views"].get(key) or {}).get("state"))
+                view, recs, written, _ = connect_row(host, key, mode, before=(state["views"].get(key) or {}).get("state"))
                 state["recs"].update(recs)
+                state["written"].update(written)
 
                 def done_one(k=key, v=view):
                     state["views"][k] = v
@@ -1036,6 +1112,7 @@ def run(host, tab="connect"):
 
             def done():
                 lock(False)
+                show_details()
                 if mode == "remove":
                     left = [k for k in keys if (state["views"].get(k) or {}).get("state") not in ("connect", "missing")]
                     n = len(keys) - len(left)
@@ -1068,8 +1145,28 @@ def run(host, tab="connect"):
             return
         connect_rows(had, "remove")
 
+    details_box, details_text_w = mono_box(details_holder, 7)
+
+    def show_details():
+        if state.get("details"):
+            set_text(details_text_w, details_text(state["recs"], state["written"]))
+            fit_height()
+
+    def toggle_details():
+        state["details"] = not state.get("details")
+        if not state["details"]:
+            details_box.pack_forget()
+            details_btn.set("Details")
+        else:
+            details_box.pack(fill="x", pady=(S(8), 0))
+            details_btn.set("Hide details")
+            show_details()
+        fit_height()
+
     check_btn = Pill(apps_right, "Check again", lambda: refresh(), "ghost")
-    check_btn.pack()
+    check_btn.pack(side="right")
+    details_btn = Pill(apps_right, "Details", toggle_details, "ghost")
+    details_btn.pack(side="right")
     connect_btn = Pill(cbtns, "Connect all", connect_all, "primary")
     connect_btn.pack(side="right")
     remove_btn = Pill(cbtns, "Remove all", remove_all, "danger")

@@ -108,12 +108,12 @@ module T3Lab
       s.running? ? "T3Lab MCP #{VERSION}: listening on 127.0.0.1:#{s.port}, #{s.calls} calls, Agent Cursors #{AgentCursors.enabled ? 'on' : 'off'}." : "T3Lab MCP #{VERSION}: stopped."
     end
 
-    # Extensions > T3Lab MCP > MCP Settings: %APPDATA%/T3LabSketchUp/t3lab_mcp_settings.py (the window shared by every
+    # Extensions > T3Lab MCP > MCP Connection (called MCP Settings before): %APPDATA%/T3LabSketchUp/t3lab_mcp_settings.py (the window shared by every
     # T3Lab MCP: connect AI apps, what they may do) with the Python install.ps1 used (python.txt), else one on PATH.
     def self.open_settings
       dir = File.join(ENV['APPDATA'] || Dir.home, 'T3LabSketchUp')
       script = File.join(dir, 't3lab_mcp_settings.py')
-      return UI.messagebox("MCP Settings is missing: #{script}\nRun scripts/install.ps1 again.") unless File.exist?(script)
+      return UI.messagebox("MCP Connection is missing: #{script}\nRun scripts/install.ps1 again.") unless File.exist?(script)
 
       python = settings_python(dir)
       return UI.messagebox('No Python 3 found. Run scripts/install.ps1 again: it records the one it uses.') unless python
@@ -121,7 +121,7 @@ module T3Lab
       Process.detach(Process.spawn(python, '-I', script, '--host=SketchUp'))
     rescue StandardError => e
       Log.error("settings: #{e.message}")
-      UI.messagebox("Could not open MCP Settings: #{e.message}")
+      UI.messagebox("Could not open MCP Connection: #{e.message}")
     end
 
     def self.settings_python(dir)
@@ -140,9 +140,9 @@ module T3Lab
       File.join(__dir__, 'icons', "#{name}.svg")
     end
 
-    # MCP Settings and the Agent Bar draw in the app's theme when theirs is auto: SketchUp on Windows has no dark theme, so
+    # MCP Connection and the Agent Bar draw in the app's theme when theirs is auto: SketchUp on Windows has no dark theme, so
     # light while SketchUp runs; the file goes when it quits (no app: Night). The Mac SketchUp follows macOS, which Ruby
-    # cannot read here: no file there, so Night unless the user picks Paper in MCP Settings.
+    # cannot read here: no file there, so Night unless the user picks Paper in MCP Connection.
     def self.host_theme_file
       File.join(ENV['APPDATA'] || Dir.home, 'T3LabSketchUp', 'host_theme')
     end
@@ -180,7 +180,10 @@ module T3Lab
       menu = UI.menu('Extensions').add_submenu('T3Lab MCP')
       menu.add_item('Agent Cursors') { AgentCursors.toggle }
       menu.add_item('Status') { UI.messagebox(status_text) }
-      menu.add_item('MCP Settings') { open_settings }
+      connection = UI::Command.new('MCP Connection') { open_settings }
+      connection.tooltip = 'T3Lab MCP Connection'
+      connection.status_bar_text = 'Connect this extension to AI apps (Claude, Codex, Cursor, VS Code, Gemini...) and check their status'
+      menu.add_item(connection)
       menu.add_item('Start server') { @asked = true; start }
       menu.add_item('Stop server') { server.stop }
 

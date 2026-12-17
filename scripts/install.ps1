@@ -57,7 +57,7 @@ New-Item -ItemType Directory -Force $data | Out-Null
 Copy-Item "$root\bridge\t3lab_sketchup_bridge.py" (Join-Path $data "bridge.py") -Force
 Copy-Item "$root\bridge\t3lab_agent_bar.py" (Join-Path $data "t3lab_agent_bar.py") -Force
 Copy-Item "$root\bridge\t3lab_mcp_settings.py" (Join-Path $data "t3lab_mcp_settings.py") -Force   # bridge.py settings
-Set-Content -Path (Join-Path $data "python.txt") -Value $Python -Encoding UTF8   # Extensions > T3Lab MCP > MCP Settings runs it
+Set-Content -Path (Join-Path $data "python.txt") -Value $Python -Encoding UTF8   # Extensions > T3Lab MCP > MCP Connection runs it
 Copy-Item "$root\bridge\tools_snapshot.json" $data -Force
 Copy-Item "$root\bridge\t3lab-host.json" $data -Force   # host descriptor: T3Lab Harness reads it next to bridge.py
 Copy-Item "$root\scripts\register_mcp.py" $data -Force
