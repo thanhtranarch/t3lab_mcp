@@ -7,24 +7,37 @@
 Same file in T3Lab Revit / CAD / SketchUp / Archicad / Tekla MCP (docs/agent-cursors-ui.md): a short version of T3Lab Lite's
 MCP Control, for one app: --host, else the app of the folder this file is in (%APPDATA%/T3LabCAD -> AutoCAD, a
 checkout -> its bridge). Two tabs:
-    Connect    add the app to every AI app found (the bridge's connect = register_mcp.py), check, remove, or copy the config
+    Connect    one row per AI app on this PC (Claude = Claude Desktop + Claude Code), its state read from its config file
+               (register_mcp.py --check --json): Connected, Update (an old entry), Connect, Failed + Retry. Connect all /
+               a row's button runs register_mcp.py for that app, then reads the file again: a row is Connected only when
+               the entry there is the one wanted. Remove all, Check again, Copy config (for an app not listed).
     Settings   what AI apps may do (tier), blocked tools, the longest wait for a turn, the audit log, pause, start with the app,
                and the look of this window and the Agent Bar (theme)
-Saved in %APPDATA%/<data folder>/settings.json. Every bridge of that app reads it before its next call; a --flag or a
-T3LAB<APP>_* variable in one AI app's config still wins for that app. Pause and start-with-the-app are the files the app
-already reads: <data folder>/paused (Archicad, Tekla; the other apps pause from their Agent Cursors bar) and
-<data folder>/autostart.off (Revit, AutoCAD). No MCP tool changes these settings: they are the user's.
+Saved in %APPDATA%/<data folder>/settings.json (keys this version does not know are kept). Every bridge of that app reads it
+before its next call; a --flag or a T3LAB<APP>_* variable in one AI app's config still wins for that app. Pause and
+start-with-the-app are the files the app already reads: <data folder>/paused (Archicad, Tekla; the other apps pause from
+their Agent Cursors bar) and <data folder>/autostart.off (Revit, AutoCAD). No MCP tool changes these settings: they are the user's.
 Theme (T3 Lattice, the colours of T3Lab Harness): auto follows the app's own light / dark theme, which the add-in writes to
 <data folder>/host_theme while the app runs (Revit 2024+, AutoCAD; SketchUp on Windows is light); when no app says, Night.
 night / paper pick one by hand.
+The Python written into the AI apps: <data folder>/python (the one install.ps1 sets up) when there is one, else this one
+(python.exe, not pythonw.exe). A Python without tkinter (the embeddable one) opens the window with another Python that has
+it (the same search as install.ps1), else settings.json in Notepad.
 Standard library only (tkinter for the window), Python 3.8+.
 """
 
+import glob
 import json
+import math
 import os
+import queue
+import re
+import shutil
+import signal
 import subprocess
 import sys
 import threading
+import time
 
 APPDATA = os.environ.get("APPDATA") or os.path.expanduser("~")
 # name -> data folder, MCP server name, the experimental tool, files the app reads
@@ -42,10 +55,14 @@ TIER_TEXT = {
     "trusted": "Change: create, edit, delete, export",
     "experimental": "Everything: also run code with {code}",
 }
+TIER_CHIPS = (("read", "Read"), ("trusted", "Change"), ("experimental", "Everything"))
 DEFAULTS = {"tier": "trusted", "deny": [], "queue_wait_s": 45, "audit": True, "theme": "auto"}
 THEMES = ("auto", "night", "paper")
 KEYS = "tier, deny, queue_wait_s, audit, paused, autostart, theme"
 WAIT_MIN, WAIT_MAX = 5, 600
+AI_APPS = "Claude Desktop, Claude Code, Codex, Cursor, VS Code, GitHub Copilot, Gemini CLI, Windsurf and Antigravity"
+NO_WINDOW = 0x08000000 if os.name == "nt" else 0          # CREATE_NO_WINDOW
+NEW_GROUP = 0x00000200 if os.name == "nt" else 0          # CREATE_NEW_PROCESS_GROUP
 
 
 def host_name(text):
@@ -105,11 +122,12 @@ def clean(values):
             value = sorted({str(p).strip() for p in parts if str(p).strip()})
         elif key == "queue_wait_s":
             try:
-                value = int(float(value))
+                number = float(value)
             except (TypeError, ValueError):
                 raise ValueError("queue_wait_s: a number of seconds")
-            if not WAIT_MIN <= value <= WAIT_MAX:
+            if not math.isfinite(number) or not WAIT_MIN <= number <= WAIT_MAX:   # inf / nan: no OverflowError
                 raise ValueError("queue_wait_s: {} to {} seconds".format(WAIT_MIN, WAIT_MAX))
+            value = int(number)
         elif key in ("audit", "paused", "autostart"):
             value = _bool(value)
         elif key == "theme":
@@ -122,21 +140,26 @@ def clean(values):
     return out
 
 
+def _read_saved(host, appdata=None):
+    """settings.json as it is (a dict), {} when missing or broken."""
+    try:
+        with open(settings_file(host, appdata), "r", encoding="utf-8-sig") as f:
+            saved = json.load(f)
+        return saved if isinstance(saved, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
 def load(host, appdata=None):
     """Saved settings over the defaults, plus the pause / start files the app reads."""
     values = dict(DEFAULTS)
-    try:
-        with open(settings_file(host, appdata), "r", encoding="utf-8") as f:
-            saved = json.load(f)
-        if isinstance(saved, dict):
-            for key in DEFAULTS:
-                if key in saved:
-                    try:
-                        values.update(clean({key: saved[key]}))
-                    except ValueError:
-                        pass   # a hand-edited bad value: the default
-    except (OSError, ValueError):
-        pass
+    saved = _read_saved(host, appdata)
+    for key in DEFAULTS:
+        if key in saved:
+            try:
+                values.update(clean({key: saved[key]}))
+            except ValueError:
+                pass   # a hand-edited bad value: the default
     h = HOSTS[host]
     if h["pause"]:
         values["paused"] = os.path.exists(_flag(host, "paused", appdata))
@@ -146,7 +169,7 @@ def load(host, appdata=None):
 
 
 def save(host, changes, appdata=None):
-    """Write the changed settings; returns the settings as load() reads them back."""
+    """Write the changed settings (keys this version does not know stay in the file); returns the settings as load() reads them."""
     changes = clean(changes)
     h = HOSTS[host]
     if "paused" in changes and not h["pause"]:
@@ -157,10 +180,11 @@ def save(host, changes, appdata=None):
     os.makedirs(folder, exist_ok=True)
     saved = {k: v for k, v in changes.items() if k in DEFAULTS}
     if saved:
-        current = {k: v for k, v in load(host, appdata).items() if k in DEFAULTS}
+        current = _read_saved(host, appdata)
+        current.update({k: v for k, v in load(host, appdata).items() if k in DEFAULTS})
         current.update(saved)
         path = settings_file(host, appdata)
-        tmp = path + ".tmp"
+        tmp = "{}.{}.tmp".format(path, os.getpid())
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(current, f, ensure_ascii=False, indent=2)
         os.replace(tmp, path)
@@ -170,6 +194,14 @@ def save(host, changes, appdata=None):
         _set_file(_flag(host, "autostart.off", appdata), not changes["autostart"],
                   "T3Lab {} MCP does not start with {} while this file exists.".format(host, host))
     return load(host, appdata)
+
+
+def saved_at(host, appdata=None):
+    """When settings.json was last written (epoch seconds), None when it never was."""
+    try:
+        return os.path.getmtime(settings_file(host, appdata))
+    except OSError:
+        return None
 
 
 def _set_file(path, present, text):
@@ -207,125 +239,347 @@ def bridge_path(host, appdata=None):
     return None
 
 
-def python_path():
+def register_script(host, appdata=None):
+    """register_mcp.py: in the data folder (installed) or next to this file, else scripts/ of a checkout."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    for p in (os.path.join(data_dir(host, appdata), "register_mcp.py"), os.path.join(here, "register_mcp.py"),
+              os.path.join(here, "..", "scripts", "register_mcp.py")):
+        if os.path.isfile(p):
+            return os.path.abspath(p)
+    return None
+
+
+# --------------------------------------------------------------------------- Python (one search, as install.ps1 and the add-ins)
+
+def _console(exe):
     """python.exe, not pythonw.exe: the AI apps read the bridge's stdout."""
-    exe = sys.executable or "python"
-    if exe.lower().endswith("pythonw.exe"):
-        exe = exe[:-11] + "python.exe"
+    if exe and exe.lower().endswith("pythonw.exe"):
+        return exe[:-11] + "python.exe"
     return exe
+
+
+def _windowed(exe):
+    """pythonw.exe next to python.exe on Windows (no console window behind a window), else the same Python."""
+    if os.name == "nt" and exe and exe.lower().endswith("python.exe"):
+        w = exe[:-10] + "pythonw.exe"
+        if os.path.isfile(w):
+            return w
+    return exe
+
+
+def _version_key(path):
+    m = re.search(r"Python(\d)(\d+)", path, re.I)
+    return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+
+
+def find_pythons(host=None, appdata=None):
+    """Every Python 3 on this PC, in install.ps1's order: <data folder>/python (embedded), the py launcher, python / python3
+    on PATH (not the WindowsApps stub), %LOCALAPPDATA%/Programs/Python, Program Files, C:/Python3*; this one last."""
+    out = []
+
+    def add(p):
+        if p and os.path.isfile(p) and os.path.normcase(os.path.abspath(p)) not in [os.path.normcase(os.path.abspath(x)) for x in out]:
+            out.append(p)
+    if os.name == "nt":
+        if host:
+            add(os.path.join(data_dir(host, appdata), "python", "python.exe"))
+        launcher = shutil.which("py")
+        if launcher:
+            try:
+                r = subprocess.run([launcher, "-3", "-c", "import sys; print(sys.executable)"], stdout=subprocess.PIPE,
+                                   stderr=subprocess.DEVNULL, timeout=15, creationflags=NO_WINDOW)
+                add(r.stdout.decode("utf-8", "replace").strip())
+            except (OSError, subprocess.SubprocessError):
+                pass
+        for name in ("python", "python3"):
+            p = shutil.which(name)
+            if p and "windowsapps" not in p.lower():
+                add(p)
+        roots = [os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "Python"),
+                 os.environ.get("ProgramFiles", r"C:\Program Files"), "C:\\"]
+        for root in roots:
+            for d in sorted(glob.glob(os.path.join(root, "Python3*")), key=_version_key, reverse=True):
+                add(os.path.join(d, "python.exe"))
+    else:
+        for name in ("python3", "python"):
+            add(shutil.which(name))
+        for d in sorted(glob.glob("/usr/bin/python3.*") + glob.glob("/usr/local/bin/python3.*") + glob.glob("/opt/homebrew/bin/python3.*")):
+            if re.search(r"python3\.\d+$", d):
+                add(d)
+    add(_console(sys.executable))
+    return out
+
+
+def python_path(host=None, appdata=None):
+    """The Python written into the AI apps: <data folder>/python when install.ps1 set it up, else this one."""
+    if os.name == "nt" and host:
+        embedded = os.path.join(data_dir(host, appdata), "python", "python.exe")
+        if os.path.isfile(embedded):
+            return embedded
+    return _console(sys.executable or "python")
+
+
+def python_with_tk(host=None, appdata=None):
+    """Another Python on this PC that has tkinter (for a window when this one has none), else None."""
+    me = os.path.normcase(os.path.abspath(_console(sys.executable or "")))
+    for p in find_pythons(host, appdata):
+        if os.path.normcase(os.path.abspath(p)) == me:
+            continue
+        try:
+            r = subprocess.run([p, "-I", "-c", "import tkinter"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                               timeout=20, creationflags=NO_WINDOW)
+            if r.returncode == 0:
+                return p
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return None
 
 
 def config_snippet(host, appdata=None):
     """The mcpServers entry for an AI app Connect does not know (most use this JSON)."""
     bridge = bridge_path(host, appdata) or os.path.join(data_dir(host, appdata), "bridge.py")
-    return json.dumps({"mcpServers": {HOSTS[host]["server"]: {"command": python_path(), "args": ["-I", bridge]}}}, indent=2)
+    return json.dumps({"mcpServers": {HOSTS[host]["server"]: {"command": python_path(host, appdata), "args": ["-I", bridge]}}}, indent=2)
 
 
-def connect_command(host, mode, appdata=None):
-    """bridge.py connect [--check | --remove] for every AI app found."""
-    bridge = bridge_path(host, appdata)
-    if bridge is None:
+def connect_command(host, mode, appdata=None, clients=None):
+    """register_mcp.py [--check --json | --remove] [--clients a,b] with this app's bridge and Python; None without them."""
+    bridge, script = bridge_path(host, appdata), register_script(host, appdata)
+    if script is None:
         return None
-    cmd = [python_path(), "-I", bridge, "connect"]
-    if mode in ("check", "remove"):
-        cmd.append("--" + mode)
+    cmd = [_console(sys.executable), "-I", script]
+    if bridge:
+        cmd += ["--bridge", bridge, "--python", python_path(host, appdata)]
+    elif mode != "check":
+        return None
+    if mode == "check":
+        cmd += ["--check", "--json"]
+    elif mode == "remove":
+        cmd.append("--remove")
+    if clients:
+        cmd += ["--clients", ",".join(clients)]
     return cmd
+
+
+# --------------------------------------------------------------------------- Connect, without the window
+
+# row key, name, the register_mcp.py clients it writes, logo; Claude Desktop and Claude Code are one row
+UI_ROWS = (
+    ("claude", "Claude", ("claude-desktop", "claude-code"), "claude"),
+    ("codex", "Codex", ("codex",), "codex"),
+    ("cursor", "Cursor", ("cursor",), "cursor"),
+    ("vscode", "VS Code", ("vscode",), "vscode"),
+    ("copilot", "GitHub Copilot", ("copilot",), "copilot"),
+    ("gemini", "Gemini CLI", ("gemini",), "gemini"),
+    ("antigravity", "Antigravity", ("antigravity",), None),
+    ("windsurf", "Windsurf", ("windsurf",), "windsurf"),
+)
+ROW = {r[0]: r for r in UI_ROWS}
+PART = {"claude-desktop": "Desktop", "claude-code": "Code"}
+QUIT = "quit Claude Desktop, then Retry"
+
+
+def run_tree(cmd, timeout=120):
+    """(exit code, stdout): a subprocess with no console window; a timeout ends its children too (the claude CLI)."""
+    kw = dict(stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+    if os.name == "nt":
+        kw["creationflags"] = NO_WINDOW | NEW_GROUP
+    else:
+        kw["start_new_session"] = True
+    p = subprocess.Popen(cmd, **kw)
+    try:
+        out, _ = p.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        try:
+            if os.name == "nt":
+                subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                               creationflags=NO_WINDOW, timeout=30)
+            else:
+                os.killpg(p.pid, signal.SIGKILL)
+        except (OSError, subprocess.SubprocessError):
+            pass
+        p.kill()
+        p.communicate()
+        raise
+    return p.returncode, out.decode("utf-8", "replace")
+
+
+def run_register(host, mode, clients=None, appdata=None, timeout=120):
+    """register_mcp.py's results by client ({} and a reason when it could not run)."""
+    cmd = connect_command(host, mode, appdata, clients)
+    if cmd is None:
+        return {}, "register_mcp.py or the bridge is missing: run install.ps1 again (README)"
+    try:
+        code, out = run_tree(cmd, timeout)
+    except subprocess.TimeoutExpired:
+        return {}, "no answer in {} s".format(timeout)
+    except OSError as ex:
+        return {}, "could not run Python: {}".format(ex)
+    lines = [l for l in out.strip().splitlines() if l.startswith("{")]
+    try:
+        results = json.loads(lines[-1])["results"]
+    except (IndexError, ValueError, KeyError, TypeError):
+        return {}, (out.strip().splitlines() or ["no output"])[-1][:200]
+    return {r.get("client"): r for r in results}, ""
+
+
+def check_clients(host, clients=None, appdata=None):
+    """register_mcp.py --check --json: {client: record}, and a reason when it could not run."""
+    return run_register(host, "check", clients, appdata)
+
+
+def _say(reason):
+    """'Written, but ...' -> 'written, but ...' after 'Failed: '; a file name stays as it is."""
+    reason = (reason or "failed").strip().rstrip(".")
+    first = reason.split(" ", 1)[0]
+    if first[:1].isupper() and "." not in first and not first.isupper():
+        reason = reason[0].lower() + reason[1:]
+    return reason
+
+
+def row_view(row, recs, action=None, before=None):
+    """What a Connect row shows. row: a UI_ROWS key; recs: check records by client (read after the action, if any);
+    action: register_mcp.py's results of the run just done; before: the row's state before it.
+    -> {state: connected|update|connect|failed|missing, sub, tone: ok|warn|err|None, button: Connect|Update|Retry|None}"""
+    key, name, clients, _ = ROW[row]
+    acted = action or {}
+    present = [c for c in clients if c in recs and (recs[c].get("found") or recs[c].get("status") != "not_found"
+                                                     or (c in acted and acted[c].get("status") not in ("not_found", None)))]
+    if not present:
+        return dict(state="missing", sub="", tone=None, button=None)
+    status = {c: recs[c].get("status") for c in present}
+    multi = len(present) > 1
+
+    def label(c):
+        return PART.get(c, name)
+
+    def reason_of(c):
+        a = acted.get(c) or {}
+        if a.get("state") == "needs_quit" or status[c] == "needs_quit":
+            return QUIT
+        if a.get("state") == "error" or a.get("status") == "fail":
+            return _say(a.get("reason") or a.get("detail"))
+        return _say(recs[c].get("reason") or "the file reads back different")
+
+    if action is not None:
+        bad = [c for c in present if status[c] != "connected"]
+        if not bad:
+            wrote = [c for c in present if (acted.get(c) or {}).get("status") == "registered"]
+            if multi:
+                sub = "{} files written and checked".format(len(present)) if wrote else "Already set, checked"
+            elif wrote:
+                sub = "Updated and checked" if before == "update" else "Written and checked"
+            else:
+                sub = "Already set, checked"
+            return dict(state="connected", sub=sub, tone="ok", button=None)
+        if multi:
+            good = [c for c in present if c not in bad]
+            parts = (["{} file OK.".format(" and ".join(label(c) for c in good))] if good else []) + \
+                    ["{} file not written: {}".format(label(c), reason_of(c)) for c in bad]
+            sub = " ".join(parts)
+        else:
+            sub = "Failed: " + reason_of(bad[0])
+        return dict(state="failed", sub=sub, tone="err", button="Retry")
+    if all(status[c] == "connected" for c in present):
+        return dict(state="connected", sub="", tone=None, button=None)
+    errors = [c for c in present if status[c] == "error"]
+    if errors:
+        sub = "; ".join(("{}: ".format(label(c)) if multi else "") + _say(recs[c].get("reason")) for c in errors)
+        return dict(state="failed", sub="Failed: " + sub, tone="err", button="Retry")
+    stale = [c for c in present if status[c] == "stale"]
+    quit_first = [c for c in present if status[c] == "needs_quit"]
+    parts = []
+    for c in present:
+        if status[c] == "connected" and multi:
+            parts.append("{} is set".format(label(c)))
+        elif status[c] == "stale":
+            r = _say(recs[c].get("reason") or "an old entry")
+            parts.append("{} {}".format(label(c), r) if multi else r[0].upper() + r[1:])
+        elif status[c] == "needs_quit":
+            parts.append("Quit Claude Desktop first" if parts else "Quit Claude Desktop first, then Connect")
+        elif multi:
+            parts.append("{} is not".format(label(c)))
+    some_set = multi and any(status[c] == "connected" for c in present)
+    sub = "; ".join(parts) if (stale or quit_first or some_set) else ""
+    return dict(state="update" if stale else "connect", sub=sub, tone="warn" if sub else None,
+                button="Update" if stale else "Connect")
+
+
+def summary(views, ran=False):
+    """The footer line: what the rows say together."""
+    shown = [v for v in views.values() if v["state"] != "missing"]
+    if not shown:
+        return "No AI app found on this PC: use Copy config"
+    ok = sum(1 for v in shown if v["state"] == "connected")
+    failed = sum(1 for v in shown if v["state"] == "failed")
+    need = len(shown) - ok - failed
+    if ran:
+        text = "{} connected and checked".format(ok) + (", {} failed".format(failed) if failed else "") + \
+               (", {} not run".format(need) if need else "")
+        return text + ". Restart the apps to load it."
+    if not failed and not need:
+        return "All {} apps connected".format(ok) if ok > 1 else "Connected"
+    words = []
+    if need:
+        words.append("{} app{} need{} Connect or Update".format(need, "s" if need > 1 else "", "" if need > 1 else "s"))
+    if failed:
+        words.append("{} failed".format(failed))
+    return ", ".join(words)
+
+
+def connect_row(host, row, mode="register", appdata=None, before=None):
+    """Connect (or remove) one row's apps, then read their files again: (view, check records, write results, reason)."""
+    clients = list(ROW[row][2])
+    written, why = run_register(host, mode, clients, appdata)
+    recs, why2 = check_clients(host, clients, appdata)
+    if not recs:
+        return dict(state="failed", sub="Failed: " + (why or why2), tone="err", button="Retry"), {}, written, why or why2
+    if not written and why:
+        written = {c: {"client": c, "status": "fail", "state": "error", "detail": why, "reason": why} for c in clients}
+    if mode == "remove":                       # removed only when the files read back without the entry
+        view = row_view(row, recs)
+        still = [c for c in clients if (recs.get(c) or {}).get("status") in ("connected", "stale", "needs_quit")]
+        if still:
+            a = written.get(still[0]) or {}
+            reason = QUIT if a.get("state") == "needs_quit" else _say(a.get("reason") or a.get("detail") or "the file still has it")
+            view.update(sub="Not removed: " + reason, tone="err")
+        elif view["state"] != "missing":
+            view.update(sub="Removed and checked", tone="ok")
+        return view, recs, written, why
+    return row_view(row, recs, written, before), recs, written, why
 
 
 # --------------------------------------------------------------------------- the window
 
-# T3 Lattice (T3Lab Harness design/design-system/tokens.css): Paper and Night. Primary buttons are ink on paper / paper on night,
-# the keyboard focus is cyan; orange is not an accent here (it marks external AI apps in the cursors and the logo's signal).
-PAPER = dict(bg="#FFFFFF", canvas="#FAFAFA", card="#F5F5F5", line="#EBEBEB", line2="#D6D6D6", text="#0A0A0A", muted="#5F5F69",
-             accent="#0A0A0A", accent_fg="#FFFFFF", accent_dark="#2E2E33", accent_soft="#F5F5F5", accent_off="#A1A1AA",
-             focus="#0B8FAA", knob="#FFFFFF", ok="#2E9A41", ok_text="#1F6B2D", ok_soft="#E3F3E5", bad="#D93A2B",
-             bad_text="#9F2A1F", bad_soft="#FBE5E2", console="#141416", console_text="#ECECEF", select="#34343A", hint="#8B8B95")
-NIGHT = dict(bg="#141416", canvas="#0A0A0A", card="#1B1B1E", line="#222226", line2="#34343A", text="#ECECEF", muted="#A1A1AA",
-             accent="#F4F4F5", accent_fg="#0A0A0A", accent_dark="#D4D4D8", accent_soft="#242428", accent_off="#52525B",
-             focus="#3FD0E8", knob="#141416", ok="#5ACB6A", ok_text="#5ACB6A", ok_soft="#16301B", bad="#F0503F",
-             bad_text="#F0503F", bad_soft="#3A1714", console="#0A0A0A", console_text="#ECECEF", select="#34343A", hint="#8B8B95")
+# T3 Lattice (T3Lab Harness design/design-system/tokens.css): Night and Paper. Surfaces s1-s4 step up from the canvas; cards
+# are solid, no borders; one primary pill per view (ink on paper / paper on night); cyan is the focus and the switch;
+# green / yellow / red only for data (a row's state). Orange is not used here (it marks external AI apps on the Agent Bar).
+NIGHT = dict(canvas="#0A0A0A", s1="#141416", s2="#1B1B1E", s3="#242428", s4="#2E2E33", line="#222226", text="#ECECEF",
+             t2="#A1A1AA", t3="#8B8B95", pbg="#F4F4F5", pfg="#0A0A0A", phover="#D4D4D8", focus="#3FD0E8", ok="#5ACB6A",
+             warn="#EFD443", err="#F0503F", select="#34343A")
+PAPER = dict(canvas="#FAFAFA", s1="#FFFFFF", s2="#F5F5F5", s3="#EDEDED", s4="#E3E3E3", line="#EBEBEB", text="#0A0A0A",
+             t2="#52525B", t3="#5F5F69", pbg="#0A0A0A", pfg="#FFFFFF", phover="#2E2E33", focus="#0B8FAA", ok="#2E9A41",
+             warn="#B08F00", err="#D93A2B", select="#D6D6D6")
 PALETTES = {"paper": PAPER, "night": NIGHT}
-# T3Lab logo (t3lab-revit-api lib/GUI/T3Lab_logo.png), PNG base64 by height in px: 100 / 125 / 150 % screens
-LOGO = {
-    32: (
-        "iVBORw0KGgoAAAANSUhEUgAAACcAAAAgCAYAAACRpmGNAAACsElEQVR42s2YvWsUURTFf/OhyRrMBvEDRIiVhYUgEoMKKSRgGjWKiBZWSaX/hNYWNiISxEpE"
-        "Wy1TCNooFmolYqeCYiwWdd2w2ZmxOQ8uw+wwszML8+Ays/DmzrnnvnvunfWADWCK5qwYCIBLAP+ApGH2CZj0hbQpa6DrA2AT4G9D2IplPeAAgN8g1iLAA54B"
-        "34AgFJWDER36JvKyKxAY6wvgnt3UhJQOlNIPAukBhMBDYKIEU54qvA8cAX7onBRdnsCcAfYZ1j3grkCGFbLJHuA28HHEczsF/DKsJcBXoCWQns19OMQCYLtx"
-        "ekhnYlMOO8Au7d2W48f5mlAwt/T8liwBbuodYZkUAMwCd4DfqXPyE2in9ub58sTOl9RZ6zr5KJoJd75uiKHERBvpfqMEOMfIVQPMsfbIZLFwqQM8l4OeokzM"
-        "tQw4X6l/recHCrIPzOv5gAxtyVt/BCQsACAPWAzsBo4aP74E963eEZUF51cAlZ40vgPrqZY1C5wclbm6lgtwzRRHLAyrWV3GHxMIP8MckHVVq21fy9LOyGZp"
-        "HODshJFlPbGHqdo2cDldseEY0rZTwpxknFXH4BvJSGjmyRUJfFRGSp4YfUtypMQF+lTy4PpvlvWMVibm/oR9d51pHYixJelZS9csm0y927G3Os6COA1Mm2ae"
-        "Z1lZWgZmXGHUDe5CagTKs/R5jcT8OQfYr7EQpoHFLDEtuVZcqusA53wsAHt1fkbpKIFYPwUcrgucA3LeVHKVj5wAuFZXQfQ1kC6Z7lA1C1eAHVXBBRoUj2tY"
-        "jGsAFwMHgbN+gXRFQ1JlBfliSq/qaIHXi0T5ykTkZGJL4N/p92KFQhj2LbxQZLpoAS8zRLQDHNPex6m2Vod9LlqJbeC+vlE7GnvmzJ79wAtNzV311VGsq/9u"
-        "3gNz/wE6fVRUlHGqlgAAAABJRU5ErkJggg=="
-    ),
-    40: (
-        "iVBORw0KGgoAAAANSUhEUgAAADAAAAAoCAYAAAC4h3lxAAADP0lEQVR42tWZz4tNYRjHP+fc42c0MhZDyiywoITSJCU/MxQzJESUkbKxpOQPsGIrDRILC1ZK"
-        "s5PM1KQsRJGlBY2mhKExc8+512KeR4+3c+/ce+55x5y33t7Ovec+5/k+7/d9nu95bgB8BhYDVSCgOCMBdgCMifNFmRVZh4AglA+QD4sSeYCb6vN3B1kRov9F"
-        "aE9IsYZG/7FQPyoagJLsQr/SPixY9ANgEHgt7EkiIJbZahoNZFZyinQtX27JGgKVoCDZpyIOjwBrgJ8CsBoB14D5GXegJFv7A1gGrJPtbWXEwClghfFJAfSL"
-        "88qc3MZO4AVwPwdbbcA3cdrOMaDD0AcESdRkxKvApESmF7gCbJHvR8VeyaS8RkcElIGrAiI2kY4kdY5ktP33kOrYCzwzBea3GH1kgGZJAIuAT2IzMWtFghRk"
-        "sP2P89uBAeN4IrMs11kBKAvOiJ3YWYdc6jQz9EfXHcdjc90qAH3GS4m2C+CEAzST8UExNpGiUVoBoPduS6FOFfgILDA0S3WukfErY3Qbped5I9gw611g3CSQ"
-        "zAB8y443NaK8qp7cnw1aSFPiAymIGmnd6eOS/5M0f2cDAHV2FHjiCLcYWAgcq+XvbFOjdxy/lE5nVX3+LwAlU/XTZgDMAYaBD6o0jf7fCHQ51JpRAImR7bVm"
-        "WVL0DScL6XquXgX0PfYD7dMoXlWdbbJGTto+DFwGvqqU9g1AadABPG3hZSmQHVwKHAFuC6jYN4VCefhuuZ5okEr1lGafQyuvAFRm9BgqTHeYoxqVXmtDF7DB"
-        "vOB4A6Db3gbsakUGO4kglMKGbwAlI7/bTWFqlZIAJ4F5atN3Gu0xVMorKXQCezRQvgCURQLvk8jn9RxtLfZpYHwBqMiBW2kPXI79om7pWiQ+KXTITXk5JQcV"
-        "eEd9HuK5wAFPqVqTwWkgDD1ln03AWuGpj2dUgc3A1jDDAapXuJQuB00t8NlqvNAIAL3nPbWbtyrS3sp1d0ovycdO9zZTQNabXYhNxGPT3OqUe9+ltF7y/qcm"
-        "aaa+hKZzkObUuCnxAJeYmb+c7jWqT/RN6JW8NS0Hlkir5bkAGzB5elgK2WrTN5rMaU4w1aF+CFz8A1XFlYWHW/d2AAAAAElFTkSuQmCC"
-    ),
-    48: (
-        "iVBORw0KGgoAAAANSUhEUgAAADoAAAAwCAYAAABAIGlOAAAD5klEQVR42t2ZO2gUURSGv7k7SQyKaGwUVIIWKoLY+EAFUeMLn4WCL6JRtLYSbAQrG219RsRn"
-        "o4KFaCMoKiqKjXZWCUZQUGIgKEl2Ziw8Rw7DZM1uZmaTuXCZ3WR27v3v+e9//nPHA7qBKUAEeBSnKZ6fwDJfQE6meE2BPgS++kBZ/li0iIZACTgP4As4BVgU"
-        "oIGA/AC8BjxHsdtljawr6N4sAf3APaVxEYEGcr0PfBPQhQTqJKrn438sWjQd8A54K58DVd2ySTFpqq6qeZgBIH8EIqSBDHUyUYFECKAXmCuO6B8+HzgOTEhp"
-        "sJJQpQ+YASwHnqUUVZ30ROAE0JRAWx+4JCCVrZm2bcAb4EkGz94iC2cdXSi9XxbYS9IffxS9CWiQ5zQA7cBHM4EXcl/jKMfRZzQA7+XZFuiQXK8bZqVGUStc"
-        "uySCOvCAUOl5SuquE18hzw/MWPo9BJbKvEpp02gr8NIMWJZBdbXTBnonFkEdM5R5pJYylfsbgKcJAKMYrdIAqr+dDfwy+zE+1p4Rpp4R565TMcrEaZQ2UB33"
-        "dEI0dexuoDlWiTFaZ9Rq9qHL2F15AqYZOJwwZ01bV4HfQvEoLaADWW34YfZmBOwDZhqLZ6uUXqDzfy7M1bjKebdJMfdjj0r6gO+GzqkBrUfJdUsA+QaMGvZW"
-        "Uf+KLBvrQJWeP4AHMfC2HTEOaVwCta0zYc5ae64D5ghQN16BBkLLV2IvnYmcqnKT2E/GM1BV3xC4FksrFsMB8cPBWANaqsLQe3K9K/kyLkqh1KBtw5l6V2dK"
-        "lkfYh+TaA9xMECW1hEeHSzF+HQBqBDqA1ZUEJOF3gUQuHiStpjYCs4DPsb1ck+e8mOA5q/G6SsOuCr+vpet8TiYF0dVhX0bAYln5oSroWzYlWSW9OSggg3oC"
-        "9cxRizPRraa7/2yJebIlIitKrg4C5AnQLHyzRntvPVVXXcwCYFF8xVPcGgA7+fveVxc2d6B6ilcaLrGnVL9OE7D/wOcJVGm1Padyr8OO63IUoVBKqiUZbxtV"
-        "9pXAQnJ+P6oJfZMY8HLGEdU33gd1oV2OtI2AHTnR1hn1bQaCvICWgenAqpzUXu3iTGB93nu0Tc5+gpzOndQaHgKivIBGIvcVD7Ay0oUNQKurcdLV3jsVWEN+"
-        "x6Q2p04EOmoB2lUFbXrk+1qgJUfaxt1YezVANeE/MJ+jCkA9OREAmG+UN+8iwpP8XZOXPGdqQH1lF8rnQfnfIyN2uj8Hzb1Zd1sXf6llhZwAvlKhCH4splrv"
-        "b+TvK/6oTn2/VyMdlJ67gWNSjfjAJ+AGcCHh3hbgLLBZkniWxiEykTwD3P4D7BePBdinhesAAAAASUVORK5CYII="
-    ),
-}
-# The same logo in Night text colour (#ECECEF), for the Night theme
-LOGO_NIGHT = {
-    32: (
-        "iVBORw0KGgoAAAANSUhEUgAAACcAAAAgCAYAAACRpmGNAAAC0ElEQVR42s2XPWgUURSFv3kzxo0hPyT+IChapVAQBBFRSCEBU/iTiIiNhW5stNDKgL2FtWKhUbAQ"
-        "S8E2WKUQsRDEStIogoILQUWzbGZ2bM6TxzC7szszC/Pg8WZ2Z94799x77r3jNRrrP4ARqjPagA9cCARsmGqNT8BrI6RVGaHWZaBpKgQsljubwAuAKoGLAA94BXwF"
-        "/EBUhjk3NLI4zvGuLzDuXgAP7Q8BMF4R1gzwAVgV6CgAngJb+2DKA/4CLeAQ8B3Y6AOIJ0+dAnY5rHvAAwk0AEKv0VjPY+kO4DZwGjiYQ/EjwGdgSqz5irNpCQIg"
-        "DlJ8n6aglu6ngVvAVbH9E5gAfmmPOEONAbApw6YSsf5EHrA6IBDybi6IgH0CVQdGnThpaQ17AOfp+RpwxfnNKEyWnQrxXxBZSrwB3HWEE+q/box3UmcIzAN7ZVSs"
-        "PV7a9OGSZTIsjYE5AWs6rvFyxGkb2ALcdBg2cvP9tD17ScK/C4Ky57SB7cBhZx8jxt7pjKhfcKYAqGSn8Q1YcRJ3W/F8XGf4/YIra1gDH+naEzgDLKaJyQwIhEmZ"
-        "FsgK8CUhqHnlzsj10iDAWXd1mhtizz4bSnAXHVVnppK8bhsFJp00kSaMt1Jp4OS1uop+NAhwRiw8BhZ0HXQp9L4jgrZUfAx4Y/NdmW4Nxdic8tmw1rRZS4SUZW9x"
-        "kII4CYwJaJwxk9XDCmPCCqNscAuJFqjbTKvhk8BZC9iUKIQxYDYtmfY56tbVpiQhAMwAOxU/eSqKL9ZPAAfKAmeBnHNyXJF23QculyWIFjAklXoF97TvXgK2FQXn"
-        "A3+Ao8Aep0QVAdcG9gNnTA/uijq4yu0szie72BJK4PVerFx1LLJpYlPg3+t+toAQOnXgM6aHb8lnAjjkHD6kj5sl3X90uo+ySuFa1qehbdXHgXvK4DV1rne0esBu"
-        "4DlwpGBzakNlDbj2DzkHv4u8kVxeAAAAAElFTkSuQmCC"
-    ),
-    40: (
-        "iVBORw0KGgoAAAANSUhEUgAAADAAAAAoCAYAAAC4h3lxAAADYUlEQVR42tWYu2sUURTGf3tnfK3RQLQIImijhYVoQIMIwajBKGiiiIKiYkQULAQLQaxsTKWVKBIf"
-        "BFsLH/gXiAja+EDETi0kmMWAGjTJzo6F54TDsLPZx9yQvXAZ5nXveX7nuydXKIx9A5YAMZCjeUYEbAtF+JYmElwN/QJ464CSedEslge4BcSO5hoxEALfgScAzaaA"
-        "Wv8h8AsIm02BQEJ+SD3imsz6OeA58EaiJwqBosxGYTQns5SRpdNkuS1XB5RCoC1jS/nwakmUGgGe2nwIgUFgYZ0eCGShn8ByYJ24t5FRBI4CK4xMJTHMEPBb5C4C"
-        "5AqFsSws1A1cAT4DxxtcqxX4AixNPB8H1ogXputXKLMWi8fApFimH7gEbJL3o7JeYCCv2hECU8BlUaJoLB0KdI4k1552RZVJqt/2iODdcj8BzBOrKCBENQJABCyW"
-        "8LG55GS9m+VCPKxhgxjoEsF7TXKpZ1yDqFMEDkjsR8bSgfCe1wqdtSqg8XYNuGAEj2VxMoBO/f9cCie7kZClLsjbLNdJ+S/IuLpulT1i8ywAvgKPTZjVjdnjZsMs"
-        "h8b1aRG+lPDKPeCPAZC6FfBNO96Zam7Hqkp0fy5wIQ2LB1IQg0R+HQba5Ts3FxVQYUeV4xviVgTywKE0eecaG72bkEvD6WQ5CJ1NBQJT9cvNnBTCl8AnA5eKRhuA"
-        "zkRozaoCkaHtaXNKKvr1BArp9VQa/5iNsRtYNgPjVdbZKtcwAdv7gYvAD8MMvCqgYdAOPGvgsKQFrE2oxh1DPbyGkJPNdxjCV00oVSKBA0nq4jzDYwz0mVCYKZnD"
-        "lEqvtaETWG8OON4UULe3AtvlPsgACJwUNnwroMJ2SfJGNN53VVmPAAt0Td8w2mdCKStQWA3sVEP5UmAKWATsEstntY+eQwbUML4UKEnCrbQJl2G/qFdPbj5DaF9G"
-        "p7Vy5/I8cNBnEs8H9niCagWDY4BzntBnI7BW4tTHHjHQAWxxdSRQpcKl4bI37QybYY454Gw1Cug3H0lv3ipJey/3vQl3+6oz/a5KbRESFQtvj4zgkTybAIbleT7j"
-        "5E3zdourwV0fgDOm2YShCH+BE/zvjQLcz7j1Ui6RHTBcS3NXO2U9wss7RLlXwFXpntnWx6Aolc84lLQ3+wg4/w95vuozS1s4YQAAAABJRU5ErkJggg=="
-    ),
-    48: (
-        "iVBORw0KGgoAAAANSUhEUgAAADoAAAAwCAYAAABAIGlOAAAEDUlEQVR42t2ZS4gUVxSGv6quRAdDMLpR8DEoopIgQQiKCr4m0aBGF7owDJqJSVZZZKGiiIjZZOPC"
-        "hW8UIdGVCmoExZWLoKA7xUWyMsYntIwDQTHTXeXmHHO8VPdMd1fdcurCpaqr63H/8/jP4wbVav/fwFggAQLKMxTPc2BeJCA/pHxDgV4CnkRATS6WTaMxUAEOAUQC"
-        "TgGWBWhdQN4GbgBBSLnHMdVsWFLfrAD/AmfVjMsItC7Hc8BTAV1KoKFo9ZB7sWzaDIFbwE05ryvr1kyIyZJ1lc3jHABFwyAhVWQMEFSr/UmJSAigH5guGVGg1yPg"
-        "J2B0Rh+riKkMABOB+cC1jLSqix4DbAdGpZhtBBwVkGqtqEbzkO4aYJdQfE/G714F/G4yH6vNF8AM4InrNtEw7H0oDcbAIPAesBHYBnwi//8h7w8z0Kqy6c8pXKLa"
-        "PAc8Npb1llPXOgCoz64HtgLz5Pd/8u5E7ukUaEXeuQCY62jTCuFgI0JtV5sqrdXADmChuR7IIvIIXT+ahD10Qsp1N6R0AlRDRg+wE1iSApC0D3VosnVgCrDOpHju"
-        "ug64IaVdoGrmu4G9RrKkfDjrTCcGtgBdsobIKcXuAxcEcL3RS1od3SLVV/J8ntmVLrwL+DZlzSroE8BLAZ1kBfSVY6Z5Dl3418Ak44+2SukHjg+VhYVtStn3+MCJ"
-        "l7ZVMgBUTZckM6BFlFynBFBkwChJdQv7N7Wydx2omucz4HwTRt8i98YjFagdx1PWrInCcmCaE19HHFCN0deBO06cVFYeBWxqhmmkaFRTzpNOWLEYeoH3s4yjWS4+"
-        "GuYM5HhG4qVLSrHUoD2NEpiwYJOsDXMOyvEB8FsKKcUC/PtGISYqAKBqoA9Y3IxAGuS801OUVBGtrwAmA/+4OW8RQBP57h5gaocCs0lMTVLFXuAXF2hYgF8mwKci"
-        "+cEWzFdnPATwzSLIepE+GphWS2hIppUZDuESM8Ul3irnwgIIKBCgeeTNqu2NRbKuZjGzgTkNCugsXAMp0McawXoHql28SsZdCLd+HS9g34D3CVTN6itP5V6f/W7o"
-        "kYRiKak+y9ltlNkXAh/jeX9UA/pKScBrOWtUd7w3q6BDj2abAGs9mW1o2LcLqPsCWgMmAIs8sb2mi5OAz337aI/0fuqe+k7aQ/oGSHwBTfi/+Zx45oUvgO6wzUW3"
-        "eu9HwFL8tUltTB0D9LUD9F4LZvNAfi8Dxnk0Wzcb29QKUA3458150gRoIB0BgFmGeX0XEUGrpqv7HH8C+00pFBsN2r3Sy8BFefauka6vabsQj1rd8Q7MPAJ81+C+"
-        "KxLDBkwpdlXKpyJGbztb+4Exzw3AD1KNRMBfwK/A4ZR7xwH7gC8liOeZOKhWH0q34fRrbbs8vcZKagcAAAAASUVORK5CYII="
-    ),
-}
-AI_APPS = "Claude Desktop, Claude Code, Codex, Cursor, VS Code, Gemini CLI, Windsurf and Antigravity"
+
+
+def tier_line(host, tier):
+    """The words under 'What AI apps may do' for a tier."""
+    if tier == "experimental":
+        name, _, what = HOSTS[host]["code"].partition(" (")
+        return "Also run {} ({})".format(what.rstrip(")"), name)
+    sub = TIER_TEXT[tier].split(": ", 1)[1]
+    return sub[0].upper() + sub[1:]
+
+
+def short_path(path, keep=40):
+    """%APPDATA%\\T3LabRevit\\bridge.py; a long path cut in the middle."""
+    if not path:
+        return ""
+    if os.name == "nt" and path.lower().startswith(APPDATA.lower()):
+        path = "%APPDATA%" + path[len(APPDATA):]
+    if len(path) > keep:
+        path = path[:keep // 2 - 1] + "\u2026" + path[-(keep // 2):]
+    return path
 
 
 def run(host, tab="connect"):
@@ -343,271 +597,488 @@ def run(host, tab="connect"):
     P = PALETTES[theme]
     h = HOSTS[host]
     root = tk.Tk()
-    root.title("T3Lab {} MCP Settings".format(host))
+    root.title("T3Lab {} MCP".format(host))
     root.configure(bg=P["canvas"])
     families = set(tkfont.families(root))
-    ui = next((f for f in ("Segoe UI", "Inter", "Helvetica Neue", "DejaVu Sans") if f in families), "TkDefaultFont")
-    mono = next((f for f in ("Cascadia Mono", "Consolas", "DejaVu Sans Mono") if f in families), "TkFixedFont")
-    F = dict(title=(ui, 13, "bold"), head=(ui, 10, "bold"), body=(ui, 10), small=(ui, 9), mono=(mono, 9))
+    ui = next((f for f in ("Inter", "Segoe UI Variable Text", "Segoe UI", "Helvetica Neue", "DejaVu Sans") if f in families), "TkDefaultFont")
+    mono = next((f for f in ("Cascadia Mono", "Consolas", "JetBrains Mono", "Menlo", "DejaVu Sans Mono") if f in families), "TkFixedFont")
+    F = dict(title=(ui, 11, "bold"), head=(ui, 10, "bold"), body=(ui, 10), small=(ui, 9), mono=(mono, 8), btn=(ui, 9, "bold"),
+             btn2=(ui, 9))
     px = root.winfo_fpixels("1i") / 96.0          # 1.0 at 100 %, 1.25 at 125 %
-    R = int(round(6 * px))                        # corner radius
-    wrap = int(480 * px)
-    state = {"busy": False, "tab": None}
 
-    # -- rounded shapes (Tk frames are square: a canvas draws the shape, a frame inside holds the widgets)
-    def round_rect(c, w, h, r, fill, outline):
-        c.delete("shape")
-        if w < 2 or h < 2:
-            return
-        r = min(r, (w - 1) // 2, (h - 1) // 2)
-        x1, y1, x2, y2 = 0, 0, w - 1, h - 1
+    def S(v):
+        return int(round(v * px))
+    state = {"busy": False, "tab": None, "views": {}, "recs": {}, "confirm": None}
+    jobs = queue.Queue()
+    images = []                                   # Tk drops an image Python no longer holds
+
+    def poll():
+        try:
+            while True:
+                jobs.get_nowait()()
+        except queue.Empty:
+            pass
+        root.after(40, poll)
+    root.after(40, poll)
+
+    def in_ui(fn):
+        jobs.put(fn)
+
+    def background(work):
+        threading.Thread(target=work, daemon=True).start()
+
+    # -- shapes: Tk frames are square, a canvas draws the rounded shape and a frame inside holds the widgets
+    def round_rect(c, x1, y1, x2, y2, r, fill, tag="shape", outline=""):
+        r = max(0, min(r, (x2 - x1) / 2.0, (y2 - y1) / 2.0))
+        if r < 1:
+            return c.create_rectangle(x1, y1, x2, y2, fill=fill, outline=outline or fill, tags=tag)
         pts = (x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y2 - r, x2, y2, x2 - r, y2, x1 + r, y2, x1, y2, x1, y2 - r,
                x1, y1 + r, x1, y1)
-        c.create_polygon(pts, smooth=True, fill=fill, outline=outline, tags="shape")
-        c.tag_lower("shape")
+        return c.create_polygon(pts, smooth=True, splinesteps=24, fill=fill, outline=outline or fill, tags=tag)
 
-    def rounded(parent, fill, outline, r=R, expand=False):
-        """A rounded box; returns (canvas to pack, inner frame, recolour(fill, outline))."""
-        pad = max(2, int(r * 0.35))
-        c = tk.Canvas(parent, bg=parent["bg"], highlightthickness=0, bd=0)
-        inner = tk.Frame(c, bg=fill)
-        win = c.create_window(pad, pad, window=inner, anchor="nw")
-        look = {"fill": fill, "outline": outline}
+    class Box(tk.Canvas):
+        """A rounded, solid surface. expand: it fills what it is given; else it is as tall as what is inside."""
 
-        def draw(e=None):
-            w, hh = c.winfo_width(), c.winfo_height()
-            round_rect(c, w, hh, r, look["fill"], look["outline"])
-            c.itemconfigure(win, width=max(1, w - 2 * pad))
-            if expand:
-                c.itemconfigure(win, height=max(inner.winfo_reqheight(), hh - 2 * pad))
+        def __init__(self, parent, fill, r, pad=0, expand=False, outline=""):
+            tk.Canvas.__init__(self, parent, bg=parent["bg"], highlightthickness=0, bd=0, width=1, height=1)
+            self.fill, self.r, self.pad, self.expand, self.outline = fill, r, pad, expand, outline
+            self.inner = tk.Frame(self, bg=fill)
+            self.win = self.create_window(pad, pad, window=self.inner, anchor="nw")
+            self.bind("<Configure>", self.draw)
+            self.inner.bind("<Configure>", self.fit)
 
-        def fit(e=None):
-            c.configure(height=inner.winfo_reqheight() + 2 * pad, width=inner.winfo_reqwidth() + 2 * pad)
-        c.bind("<Configure>", draw)
-        inner.bind("<Configure>", fit)
+        def draw(self, e=None):
+            w, hh = self.winfo_width(), self.winfo_height()
+            self.delete("shape")
+            round_rect(self, 0, 0, w - 1, hh - 1, self.r, self.fill, outline=self.outline)
+            self.tag_lower("shape")
+            self.itemconfigure(self.win, width=max(1, w - 2 * self.pad))
+            if self.expand:
+                self.itemconfigure(self.win, height=max(1, hh - 2 * self.pad))
 
-        def recolour(fill_now, outline_now):
-            look.update(fill=fill_now, outline=outline_now)
-            inner.configure(bg=fill_now)
-            draw()
-        return c, inner, recolour
+        def fit(self, e=None):
+            if not self.expand:
+                self.configure(height=self.inner.winfo_reqheight() + 2 * self.pad)
 
-    # -- small widgets
-    def label(parent, text="", font=None, fg=None, **kw):
-        return tk.Label(parent, text=text, font=font or F["body"], fg=fg or P["text"], bg=parent["bg"], anchor="w", justify="left", **kw)
+        def recolour(self, outline):
+            self.outline = outline
+            self.draw()
 
-    def button(parent, text, command, kind="secondary"):
-        base, fg, hover, border = {"primary": (P["accent"], P["accent_fg"], P["accent_dark"], P["accent"]),
-                                   "secondary": (P["bg"], P["text"], P["card"], P["line2"]),
-                                   "danger": (P["bg"], P["bad"], P["bad_soft"], P["line2"])}[kind]
-        font = F["head"] if kind == "primary" else F["body"]
-        c = tk.Canvas(parent, bg=parent["bg"], highlightthickness=0, bd=0, cursor="hand2")
-        look = {"on": True, "fill": base, "text": text}
+    def label(parent, text="", font=None, fg=None, wrap=False, **kw):
+        lab = tk.Label(parent, text=text, font=font or F["body"], fg=fg or P["text"], bg=parent["bg"], anchor="w", justify="left",
+                       bd=0, padx=0, pady=0, **kw)
+        if wrap:   # wrap at the width it is given (a long hint never runs under the control beside it)
+            lab.bind("<Configure>", lambda e: lab.configure(wraplength=max(40, e.width)))
+        return lab
 
-        def draw(e=None):
-            f = tkfont.Font(root, font=font)
-            w, hh = f.measure(look["text"]) + int(28 * px), f.metrics("linespace") + int(12 * px)
-            c.configure(width=w, height=hh)
-            round_rect(c, w, hh, R, look["fill"], border if kind != "primary" else look["fill"])
-            c.delete("label")
-            c.create_text(w // 2, hh // 2, text=look["text"], font=font, tags="label",
-                          fill=fg if look["on"] or kind == "primary" else P["line2"])
+    class Pill(tk.Canvas):
+        """A pill button: primary (one per view), secondary, small, ghost, danger (text only)."""
 
-        def enabled(on):
-            look["on"] = on
-            look["fill"] = base if on or kind != "primary" else P["accent_off"]
-            c.configure(cursor="hand2" if on else "arrow")
-            draw()
+        def __init__(self, parent, text, command, kind="secondary", min_w=0):
+            tk.Canvas.__init__(self, parent, bg=parent["bg"], highlightthickness=0, bd=0, cursor="hand2")
+            self.text, self.command, self.kind, self.min_w = text, command, kind, min_w
+            self.on, self.hover, self.colour = True, False, None
+            self.font = F["btn"] if kind == "primary" else F["btn2"]
+            self.bind("<Enter>", lambda e: self.set_hover(True))
+            self.bind("<Leave>", lambda e: self.set_hover(False))
+            self.bind("<ButtonRelease-1>", lambda e: self.on and self.command and self.command())
+            self.draw()
 
-        def set_text(t):
-            look["text"] = t
-            draw()
+        def draw(self):
+            f = tkfont.Font(root, font=self.font)
+            hh = S({"primary": 32, "small": 24}.get(self.kind, 28))
+            pad = S({"primary": 18, "small": 10, "ghost": 8, "danger": 8}.get(self.kind, 14))
+            w = max(f.measure(self.text) + 2 * pad, S(self.min_w))
+            self.configure(width=w, height=hh)
+            self.delete("all")
+            fill = {"primary": P["phover"] if self.hover else P["pbg"], "secondary": P["s4"] if self.hover else P["s3"],
+                    "small": P["s4"] if self.hover else P["s3"]}.get(self.kind)
+            if fill and (self.on or self.kind != "primary"):
+                round_rect(self, 0, 0, w - 1, hh - 1, hh / 2.0, fill)
+            elif self.kind == "primary":
+                round_rect(self, 0, 0, w - 1, hh - 1, hh / 2.0, P["s4"])
+            fg = self.colour or {"primary": P["pfg"], "ghost": P["text"] if self.hover else P["t2"], "danger": P["err"]}.get(self.kind, P["text"])
+            if not self.on:
+                fg = P["t3"]
+            self.create_text(w // 2, hh // 2, text=self.text, font=self.font, fill=fg)
 
-        def paint(fill):
-            if look["on"]:
-                look["fill"] = fill
-                draw()
-        c.enabled, c.set_text = enabled, set_text
-        c.bind("<Enter>", lambda e: paint(hover))
-        c.bind("<Leave>", lambda e: paint(base))
-        c.bind("<ButtonRelease-1>", lambda e: look["on"] and command())
-        draw()
+        def set_hover(self, on):
+            self.hover = on and self.on
+            self.draw()
+
+        def set(self, text=None, on=None, colour=None):
+            if text is not None:
+                self.text = text
+            if on is not None:
+                self.on = on
+                self.configure(cursor="hand2" if on else "arrow")
+            self.colour = colour
+            self.draw()
+
+    class Segmented(tk.Canvas):
+        """Chips in one pill track: the chosen one is a lighter pill (Read | Change | Everything, Auto | Night | Paper)."""
+
+        def __init__(self, parent, options, var):
+            tk.Canvas.__init__(self, parent, bg=parent["bg"], highlightthickness=0, bd=0, cursor="hand2")
+            self.options, self.var, self.spans = options, var, []
+            self.font = F["btn2"]
+            self.bind("<Button-1>", self.click)
+            var.trace_add("write", lambda *_: self.draw())
+            self.draw()
+
+        def draw(self):
+            f = tkfont.Font(root, font=self.font)
+            bold = tkfont.Font(root, font=(ui, 9, "bold"))
+            hh, pad, inset = S(30), S(12), S(2)
+            widths = [max(f.measure(t), bold.measure(t)) + 2 * pad for _, t in self.options]
+            w = sum(widths) + 2 * inset
+            self.configure(width=w, height=hh)
+            self.delete("all")
+            round_rect(self, 0, 0, w - 1, hh - 1, hh / 2.0, P["s3"])
+            x, self.spans = inset, []
+            for (key, text), cw in zip(self.options, widths):
+                on = self.var.get() == key
+                if on:
+                    round_rect(self, x, inset, x + cw - 1, hh - inset - 1, (hh - 2 * inset) / 2.0, P["s1"])
+                self.create_text(x + cw // 2, hh // 2, text=text, font=(ui, 9, "bold") if on else self.font,
+                                 fill=P["text"] if on else P["t2"])
+                self.spans.append((x, x + cw, key))
+                x += cw
+
+        def click(self, e):
+            for a, b, key in self.spans:
+                if a <= e.x < b:
+                    self.var.set(key)
+
+    class Switch(tk.Canvas):
+        def __init__(self, parent, var):
+            tk.Canvas.__init__(self, parent, width=S(30), height=S(18), bg=parent["bg"], highlightthickness=0, cursor="hand2")
+            self.var = var
+            self.bind("<Button-1>", lambda e: var.set(not var.get()))
+            var.trace_add("write", lambda *_: self.draw())
+            self.draw()
+
+        def draw(self):
+            self.delete("all")
+            w, hh, on = S(30), S(18), self.var.get()
+            round_rect(self, 0, 0, w - 1, hh - 1, hh / 2.0, P["focus"] if on else P["s4"])
+            k = hh - S(4)
+            x = w - S(2) - k if on else S(2)
+            self.create_oval(x, S(2), x + k - 1, S(2) + k - 1, fill=P["s1"], outline=P["s1"])
+
+    class Spinner(tk.Canvas):
+        def __init__(self, parent):
+            tk.Canvas.__init__(self, parent, width=S(12), height=S(12), bg=parent["bg"], highlightthickness=0)
+            self.angle, self.alive = 90, True
+            self.bind("<Destroy>", lambda e: setattr(self, "alive", False))
+            self.turn()
+
+        def turn(self):
+            if not self.alive:
+                return
+            self.delete("all")
+            d = S(12) - 2
+            self.create_oval(1, 1, d, d, outline=P["s4"], width=2)
+            self.create_arc(1, 1, d, d, start=self.angle, extent=100, style="arc", outline=P["focus"], width=2)
+            self.angle = (self.angle - 30) % 360
+            self.after(70, self.turn)
+
+    def photo(data):
+        try:
+            img = tk.PhotoImage(data="".join(data))
+        except tk.TclError:          # a Tk without PNG (before 8.6)
+            return None
+        images.append(img)
+        return img
+
+    def nearest(sizes, want):
+        return min(sizes, key=lambda s: abs(s - want))
+
+    def logo_tile(parent, key, name):
+        size = S(28)
+        c = tk.Canvas(parent, width=size, height=size, bg=parent["bg"], highlightthickness=0)
+        round_rect(c, 0, 0, size - 1, size - 1, S(7), P["s3"])
+        img = None
+        if key:
+            px_ = nearest((18, 23, 27), 18 * px)
+            data = VENDOR_LOGOS.get((key, "any", px_)) or VENDOR_LOGOS.get((key, theme, px_))
+            img = photo(data) if data else None
+        if img is not None:
+            c.create_image(size // 2, size // 2, image=img)
+        else:                         # no logo (Antigravity): its letter
+            c.create_text(size // 2, size // 2, text=name[:1], font=F["head"], fill=P["t2"])
         return c
 
-    def switch(parent, var):
-        c = tk.Canvas(parent, width=40, height=22, bg=parent["bg"], highlightthickness=0, cursor="hand2")
-
-        def draw(*_):
-            c.delete("all")
-            col = P["accent"] if var.get() else P["line2"]
-            c.create_oval(1, 1, 21, 21, fill=col, outline=col)
-            c.create_oval(19, 1, 39, 21, fill=col, outline=col)
-            c.create_rectangle(11, 1, 29, 21, fill=col, outline=col)
-            x = 29 if var.get() else 11
-            c.create_oval(x - 8, 3, x + 8, 19, fill=P["knob"] if var.get() else P["bg"], outline=P["knob"] if var.get() else P["bg"])
-        c.bind("<Button-1>", lambda e: var.set(not var.get()))
-        var.trace_add("write", draw)
-        draw()
+    def dot(parent, colour):
+        c = tk.Canvas(parent, width=S(6), height=S(6), bg=parent["bg"], highlightthickness=0)
+        c.create_oval(0, 0, S(6) - 1, S(6) - 1, fill=colour, outline=colour)
         return c
 
-    def card(parent, title, sub=None, expand=False):
-        outer, box, _ = rounded(parent, P["bg"], P["line"], expand=expand)
-        inner = tk.Frame(box, bg=P["bg"])
-        inner.pack(fill="both", expand=True, padx=12, pady=(8, 10))
-        top = tk.Frame(inner, bg=P["bg"])
-        top.pack(fill="x")
-        label(top, title, F["head"]).pack(side="left")
-        if sub:
-            label(inner, sub, F["small"], P["muted"], wraplength=wrap).pack(fill="x")
-        return outer, inner, top
+    def line(parent):
+        return tk.Frame(parent, bg=P["line"], height=1)
 
-    def row(parent, title, sub, first=False):
-        if not first:
-            tk.Frame(parent, bg=P["line"], height=1).pack(fill="x")
-        r = tk.Frame(parent, bg=P["bg"])
-        r.pack(fill="x", pady=5)
-        text = tk.Frame(r, bg=P["bg"])
-        text.pack(side="left", fill="x", expand=True)
-        label(text, title).pack(fill="x")
-        label(text, sub, F["small"], P["muted"]).pack(fill="x")
-        return r
-
-    def boxed(parent, make):
-        """An entry / spinbox in a rounded border that turns the focus colour (cyan) while typing."""
-        outer, box, recolour = rounded(parent, P["bg"], P["line2"])
-        w = make(box)
-        w.pack(fill="x", padx=4, pady=2)
-        w.bind("<FocusIn>", lambda e: recolour(P["bg"], P["focus"]), add="+")
-        w.bind("<FocusOut>", lambda e: recolour(P["bg"], P["line2"]), add="+")
-        return outer
-
-    flat = dict(font=F["body"], relief="flat", bd=0, bg=P["bg"], fg=P["text"], insertbackground=P["text"], highlightthickness=0)
-
-    # -- header: logo, name, bridge state
-    bridge = bridge_path(host)
-    header = tk.Frame(root, bg=P["bg"])
-    header.pack(fill="x")
-    head = tk.Frame(header, bg=P["bg"])
-    head.pack(fill="x", padx=16, pady=(12, 4))
-    size = min(LOGO, key=lambda s: abs(s - 32 * px))
+    # ------------------------------------------------------------------ the tile: header, tabs, page, footer
     try:
-        logos = LOGO_NIGHT if theme == "night" else LOGO
-        mark = tk.PhotoImage(data="".join(logos[size]))
         root.iconphoto(True, tk.PhotoImage(data="".join(LOGO[32])))
-        tk.Label(head, image=mark, bg=P["bg"]).pack(side="left")
-        root._t3_logo = mark            # keep a reference: Tk drops an image Python no longer holds
-    except tk.TclError:                 # a Tk without PNG (before 8.6): the name alone
+    except tk.TclError:
         pass
-    names = tk.Frame(head, bg=P["bg"])
-    names.pack(side="left", padx=(12, 0))
-    label(names, "T3Lab {} MCP".format(host), F["title"]).pack(fill="x")
-    label(names, "Settings for every AI app that uses it", F["small"], P["muted"]).pack(fill="x")
-    pill_ok = bridge is not None
-    pill, pill_in, _ = rounded(head, P["ok_soft"] if pill_ok else P["bad_soft"], P["ok_soft"] if pill_ok else P["bad_soft"],
-                               r=int(11 * px))
-    tk.Label(pill_in, text="●  " + ("Bridge installed" if pill_ok else "Bridge not installed"), font=F["small"],
-             fg=P["ok_text"] if pill_ok else P["bad_text"], bg=pill_in["bg"], padx=6, pady=0).pack()
-    pill.pack(side="right")
+    tile = Box(root, P["s1"], S(14), expand=True)
+    tile.pack(fill="both", expand=True, padx=S(6), pady=S(6))
+    inner = tk.Frame(tile.inner, bg=P["s1"])
+    inner.pack(fill="both", expand=True, padx=S(20))
 
-    tabbar = tk.Frame(header, bg=P["bg"])
-    tabbar.pack(fill="x", padx=8)
-    tk.Frame(root, bg=P["line"], height=1).pack(fill="x")
+    bridge = bridge_path(host)
+    script = register_script(host)
+    head = tk.Frame(inner, bg=P["s1"])
+    head.pack(fill="x", pady=(S(16), S(8)))
+    mark = photo(WORDMARK.get((theme, nearest((13, 16, 20), 13 * px))) or ())
+    if mark is not None:
+        tk.Label(head, image=mark, bg=P["s1"], bd=0).pack(side="left")
+    else:
+        label(head, "T3Lab", F["title"]).pack(side="left")
+    label(head, "{} MCP".format(host), F["title"]).pack(side="left", padx=(S(8), 0))
+    ready = bridge is not None and script is not None
+    chip = Box(head, P["s2"], S(12), pad=0)
+    chip_row = tk.Frame(chip.inner, bg=P["s2"])
+    chip_row.pack(padx=S(10), pady=S(4))
+    dot(chip_row, P["ok"] if ready else P["err"]).pack(side="left", padx=(0, S(6)))
+    label(chip_row, "Bridge ready" if ready else "Bridge not installed", F["small"], P["t2"]).pack(side="left")
+    chip_row.update_idletasks()
+    chip.configure(width=chip_row.winfo_reqwidth() + S(20))
+    chip.pack(side="right")
 
-    # -- footer: copyright, status, Save
-    footer = tk.Frame(root, bg=P["bg"])
-    footer.pack(side="bottom", fill="x")
-    tk.Frame(footer, bg=P["line"], height=1).pack(fill="x")
-    foot = tk.Frame(footer, bg=P["bg"])
-    foot.pack(fill="x", padx=16, pady=8)
-    label(foot, "© Copyright by T3Lab", F["small"], P["muted"]).pack(side="left")
-    status = label(foot, "", F["small"], P["muted"])
-    status.pack(side="left", padx=(12, 0))
+    tabbar = tk.Frame(inner, bg=P["s1"])
+    tabbar.pack(fill="x", pady=(0, S(12)))
+    footer = tk.Frame(inner, bg=P["s1"])
+    footer.pack(side="bottom", fill="x", pady=(S(8), S(14)))
+    body = tk.Frame(inner, bg=P["s1"])
+    body.pack(fill="both", expand=True)
+    pages = {"connect": tk.Frame(body, bg=P["s1"]), "settings": tk.Frame(body, bg=P["s1"])}
+    feet = {"connect": tk.Frame(footer, bg=P["s1"]), "settings": tk.Frame(footer, bg=P["s1"])}
 
-    body = tk.Frame(root, bg=P["canvas"])
-    body.pack(fill="both", expand=True, padx=12, pady=10)
-    pages = {"connect": tk.Frame(body, bg=P["canvas"]), "settings": tk.Frame(body, bg=P["canvas"])}
+    def card(parent, pady=(0, S(6))):
+        b = Box(parent, P["s2"], S(10))
+        b.pack(fill="x", pady=pady)
+        content = tk.Frame(b.inner, bg=P["s2"])
+        content.pack(fill="x", padx=S(12), pady=(S(12), S(10)))
+        return content
 
-    # -- Connect
+    def card_head(parent, title, sub):
+        top = tk.Frame(parent, bg=parent["bg"])
+        top.pack(fill="x")
+        right = tk.Frame(top, bg=parent["bg"])
+        right.pack(side="right", padx=(S(12), 0))
+        words = tk.Frame(top, bg=parent["bg"])
+        words.pack(side="left", fill="x", expand=True)
+        label(words, title, F["head"]).pack(fill="x")
+        meta = label(words, sub, F["small"], P["t3"], wrap=True)
+        meta.pack(fill="x")
+        return right, meta
+
+    # ------------------------------------------------------------------ Connect
     page = pages["connect"]
-    other, other_in, other_top = card(page, "Other AI apps", "Add this to the MCP config of an app that is not listed above.")
-    other.pack(side="bottom", fill="x", pady=(8, 0))
-    snip_box, snip_in, _ = rounded(other_in, P["card"], P["line"])
-    snip_box.pack(fill="x", pady=(6, 0))
-    snippet = tk.Text(snip_in, height=8, wrap="none", font=F["mono"], relief="flat", bd=0, bg=P["card"], fg=P["text"], padx=8, pady=4,
-                      highlightthickness=0)
-    snippet.pack(fill="x")
-    snippet.insert("1.0", config_snippet(host))
-    snippet.configure(state="disabled")
+    apps = card(page)
+    apps_right, _ = card_head(apps, "AI apps", "Adds {} to each app. Its config is backed up first.".format(h["server"]))
+    rows_box = tk.Frame(apps, bg=P["s2"])
+    rows_box.pack(fill="x", pady=(S(6), 0))
+    missing_line = label(apps, "", F["small"], P["t3"], wrap=True)
+    widgets = {}
+
+    def build_row(key, first):
+        _, name, _, logo = ROW[key]
+        if not first:
+            line(rows_box).pack(fill="x")
+        r = tk.Frame(rows_box, bg=P["s2"], height=S(44))
+        r.pack(fill="x")
+        logo_tile(r, logo, name).pack(side="left", padx=(0, S(10)), pady=S(6))
+        right = tk.Frame(r, bg=P["s2"])
+        right.pack(side="right", padx=(S(8), 0))
+        words = tk.Frame(r, bg=P["s2"])
+        words.pack(side="left", fill="x", expand=True, pady=S(4))
+        label(words, name).pack(fill="x")
+        sub = label(words, "", F["small"], P["t3"], wrap=True)
+        widgets[key] = dict(frame=r, right=right, sub=sub)
+
+    def show_row(key, view=None, busy=None):
+        """A row's right side and line under its name: a state (view) or a step of Connect all (busy: writing / waiting)."""
+        wdg = widgets[key]
+        for child in wdg["right"].winfo_children():
+            child.destroy()
+        if busy:
+            box = Box(wdg["right"], P["s3"], S(14))
+            rowf = tk.Frame(box.inner, bg=P["s3"])
+            rowf.pack(padx=S(14), pady=S(5))
+            if busy == "writing":
+                Spinner(rowf).pack(side="left", padx=(0, S(6)))
+            label(rowf, "Writing\u2026" if busy == "writing" else "Waiting", F["btn2"], P["t3"]).pack(side="left")
+            rowf.update_idletasks()
+            box.configure(width=max(S(84), rowf.winfo_reqwidth() + S(28)))
+            box.pack()
+            return
+        view = view or state["views"].get(key) or {}
+        if view.get("state") == "connected":
+            st = tk.Frame(wdg["right"], bg=P["s2"])
+            st.pack(padx=(0, S(14)))
+            dot(st, P["ok"]).pack(side="left", padx=(0, S(6)))
+            label(st, "Connected", F["btn2"], P["t3"]).pack(side="left")
+        elif view.get("button"):
+            b = Pill(wdg["right"], view["button"], lambda k=key: connect_rows([k]), min_w=84)
+            b.set(on=ready and not state["busy"])
+            b.pack()
+        sub = view.get("sub") or ""
+        wdg["sub"].configure(text=sub, fg={"ok": P["ok"], "warn": P["warn"], "err": P["err"]}.get(view.get("tone"), P["t3"]))
+        if sub:
+            wdg["sub"].pack(fill="x")
+        else:
+            wdg["sub"].pack_forget()
+
+    def lay_rows():
+        for child in rows_box.winfo_children():
+            child.destroy()
+        widgets.clear()
+        shown = [k for k, *_ in UI_ROWS if state["views"].get(k, {}).get("state") not in (None, "missing")]
+        for i, key in enumerate(shown):
+            build_row(key, i == 0)
+            show_row(key)
+        gone = [ROW[k][1] for k, *_ in UI_ROWS if state["views"].get(k, {}).get("state") == "missing"]
+        missing_line.pack_forget()
+        if gone:
+            if shown:
+                line(rows_box).pack(fill="x")
+            missing_line.configure(text="Not on this PC: " + ", ".join(gone))
+            missing_line.pack(fill="x", pady=(S(6), S(2)))
+        root.update_idletasks()                       # more rows than the window was sized for: taller
+        if state.get("sized") and root.winfo_reqheight() > root.winfo_height():
+            root.geometry("{}x{}".format(root.winfo_width(), root.winfo_reqheight()))
+
+    other = card(page)
+    other_right, _ = card_head(other, "Other AI apps", "MCP config for an app not listed above")
 
     def copy_snippet():
         root.clipboard_clear()
-        root.clipboard_append(snippet.get("1.0", "end").strip())
-        copy_btn.set_text("Copied")
-        root.after(1500, lambda: copy_btn.set_text("Copy"))
-    copy_btn = button(other_top, "Copy", copy_snippet)
-    copy_btn.pack(side="right")
+        root.clipboard_append(config_snippet(host))
+        copy_btn.set("Copied")
+        root.after(1500, lambda: copy_btn.set("Copy config"))
+    copy_btn = Pill(other_right, "Copy config", copy_snippet, "small")
+    copy_btn.pack()
 
-    apps, apps_in, _ = card(page, "Connect AI apps", "Adds the server '{}' to {}, whichever are on this PC. Their config files are "
-                                                     "backed up first.".format(h["server"], AI_APPS), expand=True)
-    apps.pack(fill="both", expand=True)
-    actions = tk.Frame(apps_in, bg=P["bg"])
-    actions.pack(fill="x", pady=(8, 8))
-    label(apps_in, "Bridge: " + (bridge or "not installed - run install.ps1 (README)"), F["small"], P["muted"],
-          wraplength=wrap).pack(side="bottom", fill="x", pady=(6, 0))
-    con_box, con_in, _ = rounded(apps_in, P["console"], P["console"], expand=True)
-    con_box.pack(fill="both", expand=True)
-    out = tk.Text(con_in, height=4, wrap="word", font=F["mono"], relief="flat", bd=0, bg=P["console"], fg=P["console_text"], padx=8,
-                  pady=4, highlightthickness=0, insertbackground=P["console_text"], selectbackground=P["select"])
-    out.tag_configure("hint", foreground=P["hint"])
-    out.pack(fill="both", expand=True)
+    cfoot = feet["connect"]
+    cbtns = tk.Frame(cfoot, bg=P["s1"])
+    cbtns.pack(side="right")
+    ctext = tk.Frame(cfoot, bg=P["s1"])
+    ctext.pack(side="left", fill="x", expand=True)
+    run_line = label(ctext, "Reading the config files\u2026", F["small"], P["t3"], wrap=True)
+    run_line.pack(fill="x")
+    label(ctext, "Bridge: " + (short_path(bridge) if bridge else "not installed - run install.ps1 (README)"), F["mono"],
+          P["t3"]).pack(fill="x")
 
-    def write_out(text, clear=False, tag=None):
-        out.configure(state="normal")
-        if clear:
-            out.delete("1.0", "end")
-        out.insert("end", text, tag or ())
-        out.see("end")
-        out.configure(state="disabled")
+    def set_line(text, tone=None):
+        run_line.configure(text=text, fg={"err": P["err"]}.get(tone, P["t3"]))
 
-    def run_connect(mode):
-        if state["busy"]:
-            return
-        cmd = connect_command(host, mode)
-        if cmd is None:
-            write_out("The bridge of T3Lab {} MCP is not installed: run its install.ps1 first (README).\n".format(host), True)
-            return
-        state["busy"] = True
-        for b in connect_buttons:
-            b.enabled(False)
-        write_out({"connect": "Connecting", "check": "Checking", "remove": "Removing"}[mode] + " every AI app found...\n", True, "hint")
+    def lock(on):
+        state["busy"] = on
+        check_btn.set(on=not on)
+        connect_btn.set(on=ready and not on)
+        remove_btn.set(on=ready and not on)
+        for key in widgets:
+            for child in widgets[key]["right"].winfo_children():
+                if isinstance(child, Pill):
+                    child.set(on=ready and not on)
+
+    def refresh(after_text=None):
+        """Read every config file again (register_mcp.py --check --json) and redraw the rows."""
+        lock(True)
+        set_line("Reading the config files\u2026")
 
         def work():
-            try:
-                flags = 0x08000000 if os.name == "nt" else 0   # CREATE_NO_WINDOW
-                p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120, creationflags=flags)
-                text = p.stdout.decode("utf-8", "replace")
-                if mode == "connect" and p.returncode == 0:
-                    text += "\nDone. Restart each AI app to load the server."
-            except (OSError, subprocess.SubprocessError) as ex:
-                text = "Could not run the bridge: {}".format(ex)
+            recs, why = check_clients(host)
 
             def done():
-                write_out(text)
-                state["busy"] = False
-                for b in connect_buttons:
-                    b.enabled(True)
-            root.after(0, done)
-        threading.Thread(target=work, daemon=True).start()
+                if not recs:
+                    set_line("Could not read the AI apps: " + why, "err")
+                else:
+                    state["recs"] = recs
+                    state["views"] = {k: row_view(k, recs) for k, *_ in UI_ROWS}
+                    lay_rows()
+                    set_line(after_text or summary(state["views"]))
+                lock(False)
+            in_ui(done)
+        background(work)
 
-    connect_buttons = [button(actions, "Connect all AI apps", lambda: run_connect("connect"), "primary"),
-                       button(actions, "Check", lambda: run_connect("check")),
-                       button(actions, "Remove", lambda: run_connect("remove"), "danger")]
-    connect_buttons[0].pack(side="left")
-    connect_buttons[1].pack(side="left", padx=(6, 0))
-    connect_buttons[2].pack(side="right")
-    write_out("Results show here.", True, "hint")
+    def connect_rows(keys, mode="register"):
+        """Connect all / a row's button / Remove all: one row after the other, each read back before it counts."""
+        if state["busy"] or not ready:
+            return
+        keys = [k for k in keys if k in widgets]
+        if not keys:
+            set_line(summary(state["views"]))
+            return
+        lock(True)
+        for k in keys:
+            show_row(k, busy="waiting")
 
-    # -- Settings
+        def work():
+            for i, key in enumerate(keys):
+                rec = state["recs"].get(ROW[key][2][0]) or {}
+                files = [os.path.basename((state["recs"].get(c) or {}).get("path") or "") for c in ROW[key][2]
+                         if (state["recs"].get(c) or {}).get("status") not in (None, "not_found")]
+                what = "{} {}".format(ROW[key][1], files[0] if len(files) == 1 else "{} files".format(len(files)) if files
+                                      else os.path.basename(rec.get("path") or ""))
+                in_ui(lambda k=key, i=i, what=what: (show_row(k, busy="writing"), set_line("{} {} of {}: {}".format(
+                    "Removing" if mode == "remove" else "Writing", i + 1, len(keys), what.strip()))))
+                view, recs, _, _ = connect_row(host, key, mode, before=(state["views"].get(key) or {}).get("state"))
+                state["recs"].update(recs)
+
+                def done_one(k=key, v=view):
+                    state["views"][k] = v
+                    show_row(k, v)
+                in_ui(done_one)
+
+            def done():
+                lock(False)
+                if mode == "remove":
+                    left = [k for k in keys if (state["views"].get(k) or {}).get("state") not in ("connect", "missing")]
+                    n = len(keys) - len(left)
+                    set_line("Removed and checked in {} app{}".format(n, "s" if n != 1 else "") +
+                             (", {} not removed".format(len(left)) if left else "") + ". Restart them to unload it.")
+                else:
+                    set_line("Last run: " + summary({k: state["views"][k] for k in keys} if len(keys) < len(widgets)
+                                                    else state["views"], ran=True))
+            in_ui(done)
+        background(work)
+
+    def connect_all():
+        todo = [k for k in widgets if (state["views"].get(k) or {}).get("state") != "connected"]
+        if not todo:
+            refresh("All apps already connected, checked again")
+            return
+        connect_rows(todo)
+
+    def remove_all():
+        if state["confirm"] is None:                 # first press: ask on the button itself
+            remove_btn.set("Remove from all?")
+            state["confirm"] = root.after(4000, lambda: (remove_btn.set("Remove all"), state.update(confirm=None)))
+            return
+        root.after_cancel(state["confirm"])
+        state["confirm"] = None
+        remove_btn.set("Remove all")
+        had = [k for k in widgets if (state["views"].get(k) or {}).get("state") in ("connected", "update", "failed")]
+        if not had:
+            set_line("No AI app has {} to remove".format(h["server"]))
+            return
+        connect_rows(had, "remove")
+
+    check_btn = Pill(apps_right, "Check again", lambda: refresh(), "ghost")
+    check_btn.pack()
+    connect_btn = Pill(cbtns, "Connect all", connect_all, "primary")
+    connect_btn.pack(side="right")
+    remove_btn = Pill(cbtns, "Remove all", remove_all, "danger")
+    remove_btn.pack(side="right", padx=(0, S(8)))
+    if not ready:
+        connect_btn.set(on=False)
+        remove_btn.set(on=False)
+
+    # ------------------------------------------------------------------ Settings
     page = pages["settings"]
     values = load(host)
     tier_var = tk.StringVar(value=values["tier"])
@@ -616,74 +1087,96 @@ def run(host, tab="connect"):
     audit_var = tk.BooleanVar(value=values["audit"])
     pause_var = tk.BooleanVar(value=values.get("paused", False))
     start_var = tk.BooleanVar(value=values.get("autostart", True))
-
-    access, access_in, _ = card(page, "What AI apps may do")
-    access.pack(fill="x")
-    options = {}
-    for t in TIERS:
-        title, sub = TIER_TEXT[t].format(code=h["code"]).split(": ", 1)
-        shape, box, recolour = rounded(access_in, P["bg"], P["line"])
-        shape.configure(cursor="hand2")
-        shape.pack(fill="x", pady=(6, 0))
-        dot = tk.Canvas(box, width=18, height=18, bg=P["bg"], highlightthickness=0)
-        dot.pack(side="left", padx=(8, 8))
-        words = tk.Frame(box, bg=P["bg"])
-        words.pack(side="left", fill="x", expand=True, pady=3)
-        parts = [box, dot, words, label(words, title, F["head"]), label(words, sub[:1].upper() + sub[1:], F["small"], P["muted"])]
-        parts[3].pack(fill="x")
-        parts[4].pack(fill="x")
-        for w in parts + [shape]:
-            w.bind("<Button-1>", lambda e, t=t: tier_var.set(t))
-        options[t] = (recolour, parts)
-
-    def paint_tiers(*_):
-        for t, (recolour, (box, dot, words, title, sub)) in options.items():
-            on = tier_var.get() == t
-            bg = P["accent_soft"] if on else P["bg"]
-            recolour(bg, P["accent"] if on else P["line"])
-            for w in (dot, words, title, sub):
-                w.configure(bg=bg)
-            dot.delete("all")
-            dot.create_oval(2, 2, 16, 16, outline=P["accent"] if on else P["line2"], width=2, fill=P["bg"])
-            if on:
-                dot.create_oval(6, 6, 12, 12, fill=P["accent"], outline=P["accent"])
-    tier_var.trace_add("write", paint_tiers)
-    paint_tiers()
-
-    limits, limits_in, _ = card(page, "Limits")
-    limits.pack(fill="x", pady=(8, 0))
-    r = row(limits_in, "Blocked tools", "Tool names, comma between them", first=True)
-    boxed(r, lambda p: tk.Entry(p, textvariable=deny_var, width=26, **flat)).pack(side="right")
-    r = row(limits_in, "Longest wait for a turn", "Seconds, {} to {}".format(WAIT_MIN, WAIT_MAX))
-    label(r, "s", F["small"], P["muted"]).pack(side="right", padx=(6, 0))
-    boxed(r, lambda p: tk.Spinbox(p, from_=WAIT_MIN, to=WAIT_MAX, increment=5, textvariable=wait_var, width=5, justify="right",
-                                  buttonbackground=P["card"], **flat)).pack(side="right")
-    switch(row(limits_in, "Audit log", "Keep a log of every call"), audit_var).pack(side="right")
-    if h["pause"]:
-        switch(row(limits_in, "Pause AI changes", "Reading still works"), pause_var).pack(side="right")
-    if h["autostart"]:
-        switch(row(limits_in, "Start with {}".format(host), "Start the MCP server when {} opens".format(host)),
-               start_var).pack(side="right")
     theme_var = tk.StringVar(value=choice)
-    r = row(limits_in, "Theme", "This window and the Agent Bar. Auto follows {}, else Night".format(host))
-    seg = tk.Frame(r, bg=P["bg"])
-    seg.pack(side="right", before=r.winfo_children()[0])   # before the words, so they wrap and the chips stay whole
-    seg_parts = {}
-    for key, text in (("auto", "Auto"), ("night", "Night"), ("paper", "Paper")):
-        chip = tk.Label(seg, text=text, font=F["small"], padx=8, pady=2, cursor="hand2", bd=0)
-        chip.pack(side="left", padx=(4, 0))
-        chip.bind("<Button-1>", lambda e, k=key: theme_var.set(k))
-        seg_parts[key] = chip
 
-    def paint_theme(*_):
-        for key, chip in seg_parts.items():
-            on = theme_var.get() == key
-            chip.configure(bg=P["accent"] if on else P["card"], fg=P["accent_fg"] if on else P["text"])
-    theme_var.trace_add("write", paint_theme)
-    paint_theme()
-    label(page, "Each AI app applies these from its next call. An app whose own config sets --tier or --deny keeps that.{}".format(
-        "" if h["pause"] else " Pause AI changes from the Agent Cursors bar in {}.".format(host)), F["small"], P["muted"],
-        wraplength=wrap).pack(fill="x", pady=(6, 0))
+    access = card(page)
+    seg_holder, tier_meta = card_head(access, "What AI apps may do", tier_line(host, tier_var.get()))
+    Segmented(seg_holder, TIER_CHIPS, tier_var).pack()
+    tier_var.trace_add("write", lambda *_: tier_meta.configure(text=tier_line(host, tier_var.get())))
+
+    limits = card(page)
+    label(limits, "Limits", F["head"]).pack(fill="x", pady=(0, S(4)))
+
+    def setting_row(title, sub, first=False):
+        if not first:
+            line(limits).pack(fill="x")
+        r = tk.Frame(limits, bg=P["s2"])
+        r.pack(fill="x", pady=S(7))
+        right = tk.Frame(r, bg=P["s2"])
+        right.pack(side="right", padx=(S(12), 0))
+        words = tk.Frame(r, bg=P["s2"])
+        words.pack(side="left", fill="x", expand=True)
+        label(words, title).pack(fill="x")
+        label(words, sub, F["small"], P["t3"], wrap=True).pack(fill="x")
+        return right
+
+    def field(parent, var, width, justify="left", placeholder="", suffix=""):
+        """A text box on s3 (no border); the focus colour around it while typing."""
+        box = Box(parent, P["s3"], S(7))
+        rowf = tk.Frame(box.inner, bg=P["s3"])
+        rowf.pack(fill="x", padx=S(10), pady=S(5))
+        entry = tk.Entry(rowf, textvariable=var, width=width, justify=justify, font=F["small"], relief="flat", bd=0,
+                         bg=P["s3"], fg=P["text"], insertbackground=P["text"], highlightthickness=0,
+                         selectbackground=P["select"], selectforeground=P["text"])
+        entry.pack(side="left", fill="x", expand=True)
+        if suffix:
+            label(rowf, " " + suffix, F["small"], P["t3"]).pack(side="left")
+        hint = label(rowf, placeholder, F["small"], P["t3"]) if placeholder else None
+
+        def show_hint(*_):
+            if hint is None:
+                return
+            if var.get() or root.focus_get() is entry:
+                hint.place_forget()
+            else:
+                hint.place(x=0, rely=0.5, anchor="w")
+        entry.bind("<FocusIn>", lambda e: (box.recolour(P["focus"]), show_hint()), add="+")
+        entry.bind("<FocusOut>", lambda e: (box.recolour(""), show_hint()), add="+")
+        if hint is not None:
+            hint.bind("<Button-1>", lambda e: entry.focus_set())
+        var.trace_add("write", show_hint)
+        root.after(50, show_hint)
+        return box, entry
+
+    right = setting_row("Blocked tools", "Tool names, comma between them", first=True)
+    box, _ = field(right, deny_var, 24, placeholder="none")
+    box.configure(width=S(190))
+    box.pack()
+    right = setting_row("Longest wait for a turn", "{} to {} seconds".format(WAIT_MIN, WAIT_MAX))
+    box, wait_entry = field(right, wait_var, 4, justify="right", suffix="s")
+    box.configure(width=S(80))
+    box.pack()
+
+    def step(delta):
+        try:
+            v = int(float(wait_var.get()))
+        except ValueError:
+            v = DEFAULTS["queue_wait_s"]
+        wait_var.set(str(max(WAIT_MIN, min(WAIT_MAX, v + delta))))
+    wait_entry.bind("<Up>", lambda e: step(5))
+    wait_entry.bind("<Down>", lambda e: step(-5))
+    wait_entry.bind("<MouseWheel>", lambda e: step(5 if e.delta > 0 else -5))
+    wait_entry.bind("<Button-4>", lambda e: step(5))
+    wait_entry.bind("<Button-5>", lambda e: step(-5))
+    Switch(setting_row("Audit log", "Keep a log of every call"), audit_var).pack()
+    if h["autostart"]:
+        Switch(setting_row("Start with {}".format(host), "Start the MCP server when {} opens".format(host)), start_var).pack()
+    if h["pause"]:
+        Switch(setting_row("Pause AI changes", "Reading still works"), pause_var).pack()
+    Segmented(setting_row("Theme", "This window and the Agent Bar. Auto follows {}, else Night".format(host)),
+              (("auto", "Auto"), ("night", "Night"), ("paper", "Paper")), theme_var).pack()
+    label(page, "Each AI app uses these from its next call. An app whose own config sets --tier or --deny keeps that.{}".format(
+        "" if h["pause"] else " Pause AI changes from the Agent Cursors bar in {}.".format(host)), F["small"], P["t3"],
+        wrap=True).pack(fill="x", pady=(S(6), 0), padx=S(2))
+
+    sfoot = feet["settings"]
+    stext = tk.Frame(sfoot, bg=P["s1"])
+    stext.pack(side="left", fill="x", expand=True)
+    when = saved_at(host)
+    save_line = label(stext, "Saved " + time.strftime("%H:%M", time.localtime(when)) if when else "Not saved yet", F["small"], P["t3"],
+                      wrap=True)
+    save_line.pack(fill="x")
+    label(stext, "\u00a9 T3Lab", F["small"], P["t3"]).pack(fill="x")
 
     def save_now():
         changes = {"tier": tier_var.get(), "deny": deny_var.get(), "queue_wait_s": wait_var.get(), "audit": audit_var.get(),
@@ -693,56 +1186,67 @@ def run(host, tab="connect"):
         if h["autostart"]:
             changes["autostart"] = start_var.get()
         try:
-            save(host, changes)
+            saved = save(host, changes)
         except (ValueError, OSError) as ex:
-            status.configure(text=str(ex), fg=P["bad"])
+            save_line.configure(text=str(ex), fg=P["err"])
             return
+        deny_var.set(", ".join(saved["deny"]))
+        wait_var.set(str(saved["queue_wait_s"]))
         if resolve_theme(theme_var.get(), host_theme(host)) != theme:   # the new look: open the window again in it
             state["reopen"] = True
             root.destroy()
             return
-        status.configure(text="✓  Saved", fg=P["ok"])
-        root.after(3000, lambda: status.cget("fg") == P["ok"] and status.configure(text=""))
-    save_btn = button(foot, "Save", save_now, "primary")
+        save_line.configure(text="Saved " + time.strftime("%H:%M"), fg=P["t3"])
+    save_btn = Pill(sfoot, "Save", save_now, "primary")
+    save_btn.pack(side="right")
 
-    # -- tabs
+    # ------------------------------------------------------------------ tabs
     tabs = {}
 
     def select(name):
         state["tab"] = name
-        for key, (text, line) in tabs.items():
+        for key, (word, bar) in tabs.items():
             on = key == name
-            text.configure(fg=P["text"] if on else P["muted"])
-            line.configure(bg=P["accent"] if on else P["bg"])
+            word.configure(fg=P["text"] if on else P["t2"], font=(ui, 10, "bold") if on else F["body"])
+            bar.configure(bg=P["text"] if on else P["s1"])
             pages[key].pack_forget()
+            feet[key].pack_forget()
         pages[name].pack(fill="both", expand=True)
-        save_btn.pack_forget()
-        if name == "settings":
-            save_btn.pack(side="right")
-        status.configure(text="")
+        feet[name].pack(fill="x")
 
     for key, text in (("connect", "Connect"), ("settings", "Settings")):
-        t = tk.Frame(tabbar, bg=P["bg"], cursor="hand2")
-        t.pack(side="left")
-        word = tk.Label(t, text=text, font=F["head"], bg=P["bg"], padx=8, pady=5, cursor="hand2")
+        t = tk.Frame(tabbar, bg=P["s1"], cursor="hand2")
+        t.pack(side="left", padx=(0, S(16)))
+        word = tk.Label(t, text=text, font=F["body"], bg=P["s1"], bd=0, padx=0, pady=S(5), cursor="hand2")
         word.pack()
-        line = tk.Frame(t, height=2, bg=P["bg"])
-        line.pack(fill="x")
+        bar = tk.Frame(t, height=2, bg=P["s1"])
+        bar.pack(fill="x")
         for w in (t, word):
             w.bind("<Button-1>", lambda e, k=key: select(k))
-        tabs[key] = (word, line)
+        tabs[key] = (word, bar)
 
-    # one size for both pages, so a tab switch does not resize the window
-    width = int(560 * px)
+    # one size for both pages (room for every row), so a tab switch or a check does not resize the window
+    width = S(560)
+    state["views"] = {k: dict(state="connect", sub="x", tone=None, button="Connect") for k, *_ in UI_ROWS[:7]}
+    state["views"].update({k: dict(state="missing") for k, *_ in UI_ROWS[7:]})
+    lay_rows()
+    root.geometry("{}x{}".format(width, S(400)))
     height = 0
     for key in pages:
         select(key)
         root.update_idletasks()
         height = max(height, root.winfo_reqheight())
-    root.geometry("{}x{}".format(width, height))
-    root.minsize(int(500 * px), height)
+    for child in rows_box.winfo_children():
+        child.destroy()
+    widgets.clear()
+    missing_line.pack_forget()
+    state["views"] = {}
+    root.geometry("{}x{}".format(width, max(height, S(600))))
+    root.minsize(S(500), max(height, S(600)))
+    state["sized"] = True
     select(tab if tab in pages else "connect")
     root.bind("<Control-s>", lambda e: state["tab"] == "settings" and save_now())
+    refresh()
     root.mainloop()
     if state.get("reopen"):
         run(host, "settings")
@@ -779,17 +1283,612 @@ def main(argv=None):
     except (ValueError, OSError) as ex:
         print(json.dumps({"error_code": "bad_arguments", "message": str(ex), "nothing_ran": True}, ensure_ascii=False))
         return 2
+    tab = next((a.split("=", 1)[1] for a in argv if a.startswith("--tab=")), "connect")
     try:
-        run(host, next((a.split("=", 1)[1] for a in argv if a.startswith("--tab=")), "connect"))
-    except ImportError:   # the embeddable Python has no tkinter: the file in Notepad, the CLI for the rest
-        path = settings_file(host)
-        if not os.path.exists(path):
-            save(host, dict(DEFAULTS))
-        print("No tkinter in this Python: edit {} or use: bridge.py settings set tier=read ...".format(path))
-        if os.name == "nt":
-            os.startfile(path)  # noqa: S606 - the user's own settings file
-        return 1
-    return 0
+        import tkinter  # noqa: F401
+        has_tk = True
+    except ImportError:
+        has_tk = False
+    if has_tk:
+        try:
+            run(host, tab)
+            return 0
+        except ImportError:
+            pass
+    # no tkinter here (the embeddable Python): another Python with it, else settings.json in Notepad and the CLI for the rest
+    if "--no-relaunch" not in argv:
+        other = python_with_tk(host)
+        if other:
+            subprocess.Popen([_windowed(other), "-I", os.path.abspath(__file__), "--host=" + host, "--tab=" + tab, "--no-relaunch"],
+                             close_fds=True, creationflags=NO_WINDOW if not _windowed(other).lower().endswith("pythonw.exe") else 0)
+            print(json.dumps({"settings": "opened", "python": other}))
+            return 0
+    path = settings_file(host)
+    if not os.path.exists(path):
+        save(host, dict(DEFAULTS))
+    print("No tkinter in this Python: edit {} or use: bridge.py settings set tier=read ...".format(path))
+    if os.name == "nt":
+        os.startfile(path)  # noqa: S606 - the user's own settings file
+    return 1
+
+
+# --------------------------------------------------------------------------- pictures (PNG, base64)
+# T3Lab logo (t3lab-revit-api lib/GUI/T3Lab_logo.png) for the window's icon
+LOGO = {
+    32: (
+        "iVBORw0KGgoAAAANSUhEUgAAACcAAAAgCAYAAACRpmGNAAACsElEQVR42s2YvWsUURTFf/OhyRrMBvEDRIiVhYUgEoMKKSRgGjWKiBZWSaX/hNYWNiISxEpE"
+        "Wy1TCNooFmolYqeCYiwWdd2w2ZmxOQ8uw+wwszML8+Ays/DmzrnnvnvunfWADWCK5qwYCIBLAP+ApGH2CZj0hbQpa6DrA2AT4G9D2IplPeAAgN8g1iLAA54B"
+        "34AgFJWDER36JvKyKxAY6wvgnt3UhJQOlNIPAukBhMBDYKIEU54qvA8cAX7onBRdnsCcAfYZ1j3grkCGFbLJHuA28HHEczsF/DKsJcBXoCWQns19OMQCYLtx"
+        "ekhnYlMOO8Au7d2W48f5mlAwt/T8liwBbuodYZkUAMwCd4DfqXPyE2in9ub58sTOl9RZ6zr5KJoJd75uiKHERBvpfqMEOMfIVQPMsfbIZLFwqQM8l4OeokzM"
+        "tQw4X6l/recHCrIPzOv5gAxtyVt/BCQsACAPWAzsBo4aP74E963eEZUF51cAlZ40vgPrqZY1C5wclbm6lgtwzRRHLAyrWV3GHxMIP8MckHVVq21fy9LOyGZp"
+        "HODshJFlPbGHqdo2cDldseEY0rZTwpxknFXH4BvJSGjmyRUJfFRGSp4YfUtypMQF+lTy4PpvlvWMVibm/oR9d51pHYixJelZS9csm0y927G3Os6COA1Mm2ae"
+        "Z1lZWgZmXGHUDe5CagTKs/R5jcT8OQfYr7EQpoHFLDEtuVZcqusA53wsAHt1fkbpKIFYPwUcrgucA3LeVHKVj5wAuFZXQfQ1kC6Z7lA1C1eAHVXBBRoUj2tY"
+        "jGsAFwMHgbN+gXRFQ1JlBfliSq/qaIHXi0T5ykTkZGJL4N/p92KFQhj2LbxQZLpoAS8zRLQDHNPex6m2Vod9LlqJbeC+vlE7GnvmzJ79wAtNzV311VGsq/9u"
+        "3gNz/wE6fVRUlHGqlgAAAABJRU5ErkJggg=="
+    ),
+}
+# --- GENERATED by scripts/gen_settings_logos.py: do not edit by hand
+VENDOR_LOGOS = {   # (app, theme, px) -> PNG base64; theme 'any' for a brand colour
+    ("claude", "any", 18): (
+        "iVBORw0KGgoAAAANSUhEUgAAABIAAAASCAYAAABWzo5XAAAABmJLR0QA/wD/AP+gvaeTAAAC70lEQVQ4jX2SX2jVZRjHP8/7287ZbLmMMosuTCb7"
+        "lym1unAFiSmIYRGeHWc39gckEVsYO5OQTl1s8xTtxgs7F4MKYnOBYhcRhVoioklGMDrn2OhCmYpuQ0TPznZ+77cLPbKznfpePjzP5/l+n/c15imX"
+        "iA8I3gzMr23oH/kbYDQZq6vOu9S0BR890//t1PwZADe/INQKPBri3i/Vgmm3SfBetXxzJUhFkDfXe5fHW3/2bF8CYNiTAH4mzABkurdtySbi+VxP"
+        "R2cZ6K+ebS9nuuOpf7pef6i5f+gk4jDwQNQX99y1qaWgy60DI5OZfR3tZhoGajzUl0B2b8N+M30KjJn3WwPHZBGXAWYKFjwVxQ9IejhQ1S5vxfPA"
+        "Y8CJ8dprG9clTxYBAoAdrWvPRBYVnMGrmO0QNgZkgVcCU9FEi8EfMp8AGoHxIIxseK732K0yRyVlE7EXDTcoWGnwo2ADMAFcBy0BexwInffrV342"
+        "8svc2TIQwKUPYrX5iOsV7Kn0GMDXckqb3AtIa4BViCuWTXQcxEyGpry3SQc3Ede90WBGH1BTAQZwG+wC0lkzHasS9pOJ1V5WZ9AsZ1GTFhlEKjgO"
+        "QceFHXHOfhd20xFONPSN3FgQDSC7r7NJ3qcMNgLRchcMYTyPeLoU3dB35cfe2/kI1f5jxE7gZyAPPAssn9P2a6RQeA1gNlrTjvxLHnfxPijXHX9D"
+        "xiEwJ3yXw3mhQ2b2oaR3gdCg0cNvZiyTt01NqaHx0rwDyHRveVDGV4jjQVjdEhBcEPpSaJe8qoBxb363YLGDMfP6wUyncj3bV5RAC240lojVF3Hn"
+        "BKebDgy/nUnEB03MNqaGd2YTHV+AdUlab84tRfrk1lT9qrZ0enbBPyniBoEbi2vv7L63qQ3jKsB0GN0P5MxsoLF/aNi7mfa2dHr2frS5MulipFDY"
+        "/ETy+zujyVgd0IK4BrD6829uA3HMjgI09x2Z+M9oczWajNVV5d15Ob3T1Hf49P/1/guk0TZCl9c+TgAAAABJRU5ErkJggg=="
+    ),
+    ("claude", "any", 23): (
+        "iVBORw0KGgoAAAANSUhEUgAAABcAAAAXCAYAAADgKtSgAAAABmJLR0QA/wD/AP+gvaeTAAAEGUlEQVRIiY2Vf2iUdRzHX5/v8+wXJRWSziA1tdtM"
+        "jDJ/gIlikRSEMG3ubkqthIj+KCR3t9k/R6LtJjIKohK1UaZul2CRSrZIiskKtcLc7W4wSVA3U8+C3J13z/fTH3cbt3mz3n89fD6f7+t5f958Hx6h"
+        "iPqaAk+J2sMKx6sjHS8U9vqba++36mxy1YvMjkT/KnZ+RKZYUdAXgUkCa2Mh/9LCnlqzGdVmD+O/ExjALVZUtUcFeQnAwW4CTo720HkgWDF/jNTO"
+        "hxvKMzeHAxZ7sro1Gr+j86pIZxT4PgeTmkRT/ayCvaYA2IzEAM6Fa0vTw8NfqrDXiPP5bc7PhxvK0zdTbUbsxYsVV1okfCIbw75pMGcAV9U2Aa/m"
+        "2ExBuT535/4LCpK46bQjuiq3sQ4Vwg3ArXR6poi+psjWaanKrnONtZVzI9GzCLvyYTT0N9bNVhCUStBfBTQRXNeEaCD3TpJGeaMQLiMPfaF1OwR5"
+        "K1fTy8ZqAJdea00/cA/wadbakGvMZZSdakyXqD2SN2gFWe2LHDxym3OA6khno0WfAwZBplljvrOevA7Smh9Z74izLL/JNVH7WcH51vHgMc5HFGuu"
+        "mexo6XuqrM+XfgIWk4ukG+FJIAWU5/snL1UMrVgZPpH9T/hoTEH/ahH9GKicaAbIeg6Pl3n274w6i8WwAHQ+yjyFM9IXXLfSMVJiIelgk+k01x9p"
+        "iyYFNNZcM9l4pR8g1E0ATwE3xhlQoBeRPRIP1f0MLCpy8AZwCRgClgJlxegCSRW6UbpF9FQK9/SjLfuTAKK1tU7CRyXWnWQ1e5exzr2Ilqpwd97H"
+        "AwKRYnBRfkfoUuRPFTxRzaB6DZErvgF7fMLMNRw28VRvg6hsBabmy86YGfhEkBJFlwtMH4c4VvTzjwf9TyeGY6dFZQ/CVUXbAANybVwka7Dsqo50"
+        "zHCxM1TZoCofAb8APWOcD2wJTM143ocgNUBaVbYBx0T0B+AbFblPVMuAJTk2MWAmqvVVrZ2Hx5scdd7fWLsi49mzeXCPMXZBiXjvG9H9KFezt+xG"
+        "Ua0S5BDCvrz1UyCHEPmiL+jfOCHcM+Yx4Loqm3wDdtmcd6OxLKZd4SHE1rvGNUClxQ56piQkkETZYLH7UN0qorsSIf/mcbEVVzzk3wK6DeTtqsjB"
+        "7X1NgWdF7TFRs8rXeuDbRLDuZRX2KlxwKtz5+k92uRppR7SpqqVj9xjnhUoEA8+AviOiX/kqqlsAjHoLATzJDgI83NrRjnJUYLpNZbf5dnR87eIt"
+        "8Aw9I5zifyKxbQI/VqTVLy1hC6DIQgDXMJhfWQdc80rGs7+hLAGYHYleKJp5oTzr1Ax7pc8/2BYdLigvArJzyuaNXsdZ2w8M4donHFfWThTv/1I8"
+        "VLc7Hqq77brdSf8CFfzGXbbGEoAAAAAASUVORK5CYII="
+    ),
+    ("claude", "any", 27): (
+        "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"
+    ),
+    ("claudecode", "any", 18): (
+        "iVBORw0KGgoAAAANSUhEUgAAABIAAAASCAYAAABWzo5XAAAABmJLR0QA/wD/AP+gvaeTAAABBUlEQVQ4jd2SMVLCUBCGvz+TwpIiBwgVdB5AZ7T0"
+        "BqTkFuQIzztYUGJnSSkzUFBSSWYsUlim8AT5bUgGEBxJp9u8N7v7/W/f7sK/NTWXYjLKkYYX0fZ28PgcAOLWJz3IvrtIR1oAASA6Ed9gVudpVsDm"
+        "2B1/S5ReJErbN6d0FOnJkGJfHwi95VkKIPtqd/ZAyQ8VJcI975iWLyYjn4UusFM96iZUS/1a6gPrDvy64ds92ubZa5fxD8PsHg6mpoAdIyqgAm4l"
+        "hQPQzoElkGAS9uLaTyzybAqUgrKGcfPaftURTA0pkA7CbNzEjvbIS2pXlisRzY+/Intu6nesTyJ9/LoHf9u+ADiRYT541XcsAAAAAElFTkSuQmCC"
+    ),
+    ("claudecode", "any", 23): (
+        "iVBORw0KGgoAAAANSUhEUgAAABcAAAAXCAYAAADgKtSgAAAABmJLR0QA/wD/AP+gvaeTAAABQUlEQVRIie2TPUvDUBSGn5MEwS/cHMVCqTj2lzgm"
+        "i6uzg5D8BKH+AqeCi9Cl/8AOLg6VONmUQsXRRaWVQkLudWgSJKQfENupz3Tu4Zz3vtxzD2xYN5IGg6vzw9gMb8sKmvHWRfXm7gPASpORFe0YmrOy"
+        "4pEVXaaxUVZsHoXignRFqTrQX9DfF6XqgnSXFlfCuNZo+cBkgfik1mj5ShgvLf5fSODaX38u2k/iGBgn53kGFDAC9gAzyY2SPBZwUNBkzsjnMQrq"
+        "UoNYwHeB8zJkzrMlevWcY0PrYVllJVI5vb5/gxUPNNtQUYQIL0CF6ZsPgBOBiYb3fKPAkYZtIACqTD/BUBThzNsC1273PKeTxH7gOc3COs9pBq7t"
+        "A/Q8pxO4djtfs55nydD6CWEXQOABReGQRfGM8Jk0PaL1zwp9bliSX0HwYCiPC2BFAAAAAElFTkSuQmCC"
+    ),
+    ("claudecode", "any", 27): (
+        "iVBORw0KGgoAAAANSUhEUgAAABsAAAAbCAYAAACN1PRVAAAABmJLR0QA/wD/AP+gvaeTAAABbElEQVRIie2Tvy8EURSFvzvZKEQQiZ5mrW78BfwD"
+        "Opvd6JQ0KDa7lUJlaVZDqRMTOp0KpcZ27CRCoZOIFYnKOwozMjbISsaPyH7VO+/dd87NmzvQocMnWFKE5cKGYDpF8+1sNZiLdSZ5KLNupL60wmTW"
+        "ndReWsbt8FnYhcQicNym13FUf/HlMJld51aDmsFpO0kGp7nVoCaz6y+HfQeZsJT3Y+GkgXg8PdETlvK+g0H74HISB4NhKe8jehTtSRpI+lujXNAH"
+        "91Pnz0xj6mTMubFYOM9bNphMy1yw7zm39BqWXdutx6JRKd6i9D6hmd0m/X/2Gd90Ig6AO8EscGOwJxgHfMGWB/etBg56DWaAusGRYIqX32UTcfLG"
+        "/70OGuXCnczquZWdibBcqAnmndnw6MrOVWvtWaU45EmXBuvZarBwXikemuSPVIP+1trfH31B0+QeovUj0OzSk3uvNtpvRnWY3IOg+V0Nd/jHPANd"
+        "QIMMskZEzwAAAABJRU5ErkJggg=="
+    ),
+    ("codex", "night", 18): (
+        "iVBORw0KGgoAAAANSUhEUgAAABIAAAASCAYAAABWzo5XAAAABmJLR0QA/wD/AP+gvaeTAAADM0lEQVQ4jW1TTWhcVRg9584knWAweTNvZohgoYEq"
+        "tOJGaIgoBH/aRReKSmm1QrALKSQWFYyKIO1CUERKtSAYaBeWUF0ItgjGLloRiRR1ERRltEMRJOF9792ZJNKkmbnHRTo1ibnr75zv3HPOR2zx0jQd"
+        "lvg2wIcB5EnMAO6dUqnv663mAYD/J2k8LekcgMkQ8FkuF1pSbj8QXgE4BXBF0h9Aa6pcLv/dwbn1JN77fkmTEl+K42isUom+DSHUAd0F0JGsksGR"
+        "OEDma0mSHdqgQpIzy46a+VkzX5PEWk3bzBoTZn7BzE+nabprPSZJsufM/LJZcw8AOEnMsuanEk+Q8AB+JakoapwHdETC4TiO9gJYMPMfmfmnAKBc"
+        "Lp4jdRYIEwDgzPyzkvaFwCFJXwEIaypR6u7ODS8vL31j5t8KwV0E9A+AM2b+UpZl94WACwCGAcCRfIHEyWq1/9pm41dXw5M9Pb0/AHiZ1PtxXJwI"
+        "YfVeANdD4I8kXwXQ7pg9KGF2q0QlPRTC6t52u2uXxBEzf1nqqsZxdETigwD6AKzUatrmAM6R2HErxACgVxIBgAzHKpXKXLXaO7+8vDRO4u58HqfS"
+        "NPu4u5t1qTVCgsVi46gj9TmAsTRN7+zq4iSpa1nWuOwcBkhu6JmEuWKxf0TiYKsVxsvl8iKA0yHgGZdl/aclCHBXbt7UYKlUfLHdxjEJf4XAU0mS"
+        "DMzNLVYKhd4P11RSAJZCWOughDqJqtu5kysAeiQ0SX1v5s+Qrfk4jkYkTZP5X/L51iUS323hI0jcD+jPTrNzzuld5/QAgO1k/vc0zd4D+BqJkzdu"
+        "LA05py82k8zPNwYljEs42yGakfBEsVicjePoUQCjEnucC/tLpehEoXDHYyHwKgC7NZ8n+XgupxkAF+I4Og8AMGvuMfMrZv759RvTNN1t5qfN/KJZ"
+        "9ma9Xi+snZOvm/mfzPzo7YQ7oCTJDpH8BMBvEn4mtR3gIwCmpNbrnUs3y8YAHifDjlKptHDbq/UKkiQZcC5/UOI9krpIHAb4Adm+GILrdk4HJY5K"
+        "OFAuR19uMH2rJP77WnOfFN4ANASwReKK5I7Hcd/VzbP/As7Ys+C9gkp/AAAAAElFTkSuQmCC"
+    ),
+    ("codex", "night", 23): (
+        "iVBORw0KGgoAAAANSUhEUgAAABcAAAAXCAYAAADgKtSgAAAABmJLR0QA/wD/AP+gvaeTAAAEfklEQVRIiYWVX4hd1RXGf+uce40lGefee+4Zua20"
+        "lEr+WNO0xEZoUhFpbZJGfdAo+GBLRSsUbEj0RaQveZFqk4aA0KqIIPahf2ja6tSIhapRER+SQSNxpBUzMc7da5997k1T0vtnLx/mjsxMZ+KC87D3"
+        "Puv7vrU2+1vCRcJ7vz3G9H4R2wpcZsa/RfiL2eCXeZ5/fLFcAFlu08zE+/Iw8DPgDMhfIXZANgA7gP+IxDuHw2Q2TWOv0WicEpHB55EBoFo8pBrM"
+        "uXDAzC5ZXE25WzVE1WALvuB98Wi73V5zUeWdTqfR78fTwAvNZn33/H632232enE/2D1AAfxGRI6b2WoR2WFmtwMn+/3KDa3WmFsE2u12m6rhkHPB"
+        "zakuN49aVPU+7FENQTX0nAsHQgi1/6+2/J5qOO9cObnkQDeohhnVMFANH6mGaGapmaWqYUo1mPfl8851183nOFfc1G4XOxe3LOxRDVYUxTaAZHra"
+        "VkH6ZzNWicRtIjwBRBEZzszMXAJsNLNdWVb7YZ5fdqooio2q4WUR+X2SyPOqxd9VdT3AcNh/EujHmOwESOr18BNgbZraXVmWvbncBTeb9Rfn2lY+"
+        "HqO8AvZSjP2mCHtBroV0yrlwoFKppMDHYFcAJMAtIO81Go3J5YBH/fx5rzc8ZWbfGFV1Ic/z/2VZ/WC/X1krYk+LcH+M8j7Y5Wb4EXjyFbCTy4Gm"
+        "aSoAInIrJNvzvL7NTH4QI7d53znhfXljqzXmsqzx0xi5BvgA5FIROQ9QAesC2UqqAbJs/Lr5R5LntbfN7Lvel0MzeUY1vBVjsm9iYvy4mV3vffkn"
+        "sAdmZ8unEzOOAd9xzn0RwIwpYKga9ouMrV6OTEQMYDBIN5lxIkniO96Xt4pI32xwLyCVSrwvMUseB0iS6hNmVm0260diTK4GNlWrw6l5vIXgZjZa"
+        "nz+f5/VfAKlZ3DJXWX4WeMMs2ZpMTIx/APKome30vvPPdjt8a2JifLrZrN8swo+Ak953XlHtbAFwrtysWr66lHBJeLA1yUjLGNgFsCuThLe9L377"
+        "ySfnJrKsdjTLapvAfgfxBefCayJ2NEn4I2ArY9vXgQ9H4DRAZtOUtWYcMpMfVyqD950L+5xzl4J8AUiTxN7p9yvrs6x+cCXYoih2gKwTkSMjcJkB"
+        "Wv1+f5Dn9b1m6UYzeV2Ex5Kk6sG2D4dcn2WN+1qtMee9375cW1Q7345RngHeLYrxZ+fZts35R9izqHG+vNG54qb5tXPddd6Hv41sdmrkP5WRBZ9W"
+        "DX3nwr9mZ8uvLWJ1rpxUDf/1vvz+UkUhhJpz4VeqoTfn3WGvmVVHareMyM6oFo8sdMzPSjt79lxerQ7+AVxlZn8QkUkzuyDCN83kbhHqIvZUr1d9"
+        "eKFfq4YjwA2Viny5VquFle6Cdru9RrV4RDX4JZMmel/esfDf6WlbpRoOjybWvuXwVpqhqeq5K9N0sMosbZnF54AxYBLsPRFqZrIL+JIZB5vN2r75"
+        "V/u54EvDOdeCyoMi3Ax8FegAx0B+3WzWXl4p71M1qsL9jouVLAAAAABJRU5ErkJggg=="
+    ),
+    ("codex", "night", 27): (
+        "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"
+    ),
+    ("codex", "paper", 18): (
+        "iVBORw0KGgoAAAANSUhEUgAAABIAAAASCAYAAABWzo5XAAAABmJLR0QA/wD/AP+gvaeTAAAC+klEQVQ4jW2UTWhdVRSFv33z7us761xqfIKhRQXT"
+        "gVJ/JmJLxEHAnwiCiopQf6DoQAqJRYRWiiNnioNaLRQsRBwIIuJPi9iYQVtEKv4MjA5ssaE4STUOTHrvfUle7nbgffXxeGt4WGvtvfY+58AQhBAm"
+        "JH0lKZe0FmM8E2OcGsbtYWSIyRNm9gUwX1XVIWAWaAFvp2m6I03Th5rN5q1pml7a2NhY7emSfpPR0dFRMzsOvFQUxXSn0zlrZovA9po7BiTu/hRw"
+        "IYSwZ7CRRNI+SQuSLgAGbIkxHgwhrEiay7JsZ78gxviMpE4IYVfvzGKMH0r6K8Z4VtLnAJI+izGel/RIHfkGSe+GEB7vCSUdk/QJQBJjfNrdp6qq"
+        "2g18CVQ177okSSaKovha0mtmdtLdczObDSHMZ1l2O3ACmABIqqp6Hjjc6XQuDubd3Nx8TNJ3wMtm9lZZlgfN7BYzu1RV1Y/u/gqwCZCY2TiwMGhS"
+        "z+leM3vQzHa6+2SM8TQwVhTFC8A9ZnYNsAZsSYAld7+5FldAVpvQarX253m+lOf55aIoZtz9RuCIpGONRmNR0iRgIYR9ibt/bGbT7XZ768jIyHHg"
+        "Yl15m7vbQJdLeZ5PAuPdbndmeXl51d2PmtmTSVmWRwHvdDpnut3ueFEULwL7zeyPtbW1I5K2ZVl2vaR3ajMHrvD/HVwExpI6YzCzf4BvJc26++U8"
+        "zyfNbA74taqqeTP7ZsgcMbM7gd97riPu/oaZ3eXuN7n7byGEN939AHC4KIrdzWbz00GTVqs1Dsy4+/s9o3PAo3meL5RleR+w18yCuz9cFMXrku5f"
+        "X1//Hliu+Q3ggSRJzgEnyrL8CIAQwq76lT/XXzHLstskzUlalXSI/x5vImlR0k8xxr29DV9FCGGPpCuSfpD0nqRTkjZCCB9I2t7Hm5b0d7vd3tqv"
+        "v/qNdLvdX9I0nXV3N7Nr683cYWan3P3PVqu1o9FovGpmB4BnV1ZWfh42/KGIMU7FGE9LKut4JyXdPYz7L6rVF8IHYGm9AAAAAElFTkSuQmCC"
+    ),
+    ("codex", "paper", 23): (
+        "iVBORw0KGgoAAAANSUhEUgAAABcAAAAXCAYAAADgKtSgAAAABmJLR0QA/wD/AP+gvaeTAAAD50lEQVRIiY2VX4hVVRTGf3tfZ4772+fIHZkKK+rB"
+        "yT9FWVgW4ZOVqWU9mAU9VBT9gaBE36KehDKkMRGCguitXurBTKeMssyioIccRNFEIrOwQYeBe8+do3PP6qFz43rxDm3YD2ets7/1rfWtvTbMsmKM"
+        "ayTtkzQlySSdijG+Lenq2c51lutnl7QLeBE4A+wxsynn3FJgLdBwzj1uZme99xcajcZxYOb/BETSK5IsxjgKDHb7QggbJZVVJp09GULYDqSzMp83"
+        "b978mZmZ08C+PM83duxZlg232+2twLPAeeBdM/vFex+BtWb2KHDUe7+q0WhMXAKaZdlwjHGnpImKzfLKNRBC2CRpUtKFGONovV6v95KKMd4rqSlp"
+        "7BJHmqZLJf0haUbS75JKoAbUJI1XwfZmWba4q3TrJa3rKdkmSRZCWNmxJTHG45ImQgh3SXpNUkecUAE/0MXw5hDCV5KmK9/nWZYt6fCUdEHS6wBe"
+        "0tNmtgh4otVq/dibLkCe519kWTYs6R0zO+i9/zLP82Ez2wzc2W63x2OMo0NDQzXgTzO7FsADDwPH8jwfuxxwxfbldrt9HLgFKMuynAaKVqu1w3u/"
+        "CPjAzF4qiuIEcJX3/hyAN7PrgaN9cB2AmW0A1uR5vhK43zn3iKTDMcbVjUZjIs/z551ztwMngblm1uwI81MI4UCXUN01lyQD5vQGrXr9L0m7kyQZ"
+        "qewDkvZImk6SZKF3zn3vnLu760qPA21JW9M0jX0yMgDv/TLgcK1WOxJC2ABcBJ4DnPf+BZIkGZFUSNoLDAAkSXKDpE8rZtax9zIHYpXexRDCm10a"
+        "fSPpB18UxUlgO7BO0reSbiuK4tc8zx9yzj0JHJV0MISwogJaLuk7+s8lzOwckHoA51wGTAMjwM+S3kvT9Mpms7k/z/NlZvaRc26fpEPAfjP7pFOa"
+        "PuA3Ab95gLIs5wNnBwcHFznndgJPlWV5Isa4BZjrvQ/8e2OPeO+XtFqtHf2AJa11zi0GdgMQQnhDUkE11bIsW1zNcZNUhBAOxBiXddV0TaXFJTWX"
+        "dIekvyUdAZIO+MpqJmzqZhFjXC1pfee7CvpZFXS8ymZO1ZanJV2UdCpJkoW96YxJymOM9/WmWq/X6zHGt6q5MRlC2EzVQSGEFVWwMyGEbd0T8z/F"
+        "0zS9oizLr4EbnXMfA2PVNb/VOfcMMAS8771/tXteS9oNrBoYGLhuampqsp8WAGkIYZukcz0vTRlCeKzn30TSrurF2nI5sH69WsuybKQsywRYYGYf"
+        "AhkwZmbHnHN14EHgGufcjmazuYVZWnPWJWlBjHFU0klJbUnnJe2JMd4z27l/ABCXWmidtVjWAAAAAElFTkSuQmCC"
+    ),
+    ("codex", "paper", 27): (
+        "iVBORw0KGgoAAAANSUhEUgAAABsAAAAbCAYAAACN1PRVAAAABmJLR0QA/wD/AP+gvaeTAAAFDUlEQVRIiZWWX4xdVRXGf+vcO713f/vezkzB0gcN"
+        "L9IMxPinEY0oFYMgEYpoSKo8iInWkMhDUduEmkglxsQY8b8gNCEoKjyQ2GLV0oApITFCCRDQlkkwCEb+Vcqk9+wz7emc5cPdV2/H6Qyul5NzvrO/"
+        "b33rrLPXNlaIycnJ6bqurwc+BZwLtM3sOWBv0zTfr6rqhZU4RmHLgb1e7yNN09wDrAVOAIeBBeAcoAckM7uuLMtfvFnBJSOE8AFJlaQTknZOTU1N"
+        "jcEdSVskvSGpkfSkpOclPS1pVwjhg/+P1kSMcVbSgqRNi8HVq1evkfQjSbUklzQv6W+SBvneQwh3A3oTpsKX86LbF2FtSV+S9C9JHmN8NoRwNbAq"
+        "460Y40clHczr9wPtpUTaknZIOjqW3ftGYCZ5JmNvxBi/MiayODqSfpsT2r4Y7Eral4nmJL0qyRk2ATHGGzO2IOn2Xq+3drSw1+utlbSj3+/PjBPm"
+        "Ur8u6bVTkpJ0W3byUIzxrFFWQDfX9ZfZ1XvG+FbFGL+am8QlnYgx3jI9PT05xvsTSd7tdjcCFDHGdwJb3P1wVVWbyrJ8ZbHtoigMOJBSeiKTXBFj"
+        "fNrdtwHb3P3TwEvufsPx48dnJX0BKIAn8/q3kx9cm69fA8rTfINRyc6V9Afgfnd/q7tflVK6o6qqe1NKM8BNufR3SHoUeC+AmZ0ciZ0PeFVV+5YT"
+        "Aq5smuYp4KSZXQo8aGYPxxh/MDk5OQ1UKaWb3X3GzH4NbAC+CODuhwAKd58EqpVcAbWZbUopXVGW5f6U0pVmdrm7X17X9ayk64BWVVUvlmV5jbtv"
+        "BJ7PYu8fOXsZUIzxrGWEDNhbluUp7suyfMDM7geOAd+S9Hiv17sIoKqqR5qmuQg4YmbfjjGuK4ADAE3TbB7jOQgg6Xv9fv/MMcGlMzF7tNVqrQf+"
+        "1DTNHyV9E2B+fv7v7n4zw53kcwVwJ8MN9evdbvdsgJTSzqIoLgYuWFhYmB2VYbk4duzYkZTS1iy+cfS81WrdC+DuFxYppZeA7cAZRVEcCCF8CGAw"
+        "GDyUUtoA7AD6wMdjjJeNC8QYL3H3/9k7x2MwGLzKsCfWFln1YMbOzh32qxDC24CFlNJtExMT681sj7vvkbQ3xniJpN3u/jtgYgXTPaDj7nMFQFEU"
+        "52VgF/CEu3/GzA5LugnQ3Nzc0bIst7r7hcCH3f0BIBRF8W4zu285pRDCZQwb8bGRsyJjf04pnQ9sYdhhOyUdCiFslvR5M9ttZv8EPpFSunQwGPxl"
+        "BVcys28ATavV+vnI2XMZ3AA0KaVd3W53vbt/B1hnZvcAt5jZd8uyfEdKaQ9AjPFd7n7xUir9fv9MSbuB84CfDgaDQyNslaTXJB3t9/tnjC/qdDrn"
+        "xBi3jf+HvV7vLZJ+Julk3oR3AKxZs2Z1vj8ymnlZ8NRRFGPcnsHfA53TlGUihHDDaOaFEA6Nd2gI4YLRLJT0SghhK9BaiqgtaX9+8fEY48f475QN"
+        "IYTNIYTDGX89E53SiZLuzElcvxhbKiTprrHsKkkv5EOP57LdOrar/CdCCJ/Mw/WvnOYosNhiXdf1b9rt9j4zaxiWcwJ4EVgHDIC7yrJ8jOGRjqmp"
+        "qamiKG40sx8Cx4Gr6rr+x1Jiy54bxyPG+Fl3v5XhPlcCz+ZEZvL15aZpNs/Pzz98Oo4lP95SUdf1U+12++6iKNzd15nZDDANPGNmP+50OtcOBoPZ"
+        "5Tj+DebP65bC0dZuAAAAAElFTkSuQmCC"
+    ),
+    ("cursor", "night", 18): (
+        "iVBORw0KGgoAAAANSUhEUgAAABIAAAASCAYAAABWzo5XAAAABmJLR0QA/wD/AP+gvaeTAAABtUlEQVQ4jaWUMWgUQRSG/zeboAmKe9lLDkEDIohY"
+        "ipWNEVIFAiGEVFpYWUmstFIjYiNCwDQiVmmtJLZWqZMcaS8INhcub2Zno4JyevvbXGRvud0s+Hfvn3++mTcPBiiRqp9R9U3n/K6qnynLyjDTOXeR"
+        "NC8B3MllPvV6stJohF9KQe12e3x0dOyRCB8Dcrrg8C6AtyLpkyiKvg2ASEocHy2RfA1guqyFjA5IWa3Xz70XkVQAwFr/EcB4RUBe3+v12uJIv7gB"
+        "oJWmeDg1VWtWJcRxPJ2m8hkATMa/ZQy2rfUbnc6PRhVQr4dXAMbyoOP6bhD83lf1q60WTxVBnHM3RWQ5u3GYzojgWa2W7B0exnP5RZKGNOvITL0I"
+        "dKwrxshm3ozjo3sArudbOUkDGVU9S/JFaaiKjAmeAjj/X6BOJ7lMyoOhBwCACHargIKAawDyk9z5B5qYCOf7o/xaBLE2mQUwn7HapNyPonAhcyNh"
+        "FIUfut2f10g8B/grCyE5AnCtX3YBvCH/XJ2cDN+JSFrYgnPugrV+w1qfWuvpnF+x1tNav5kkyaUqzzAgVX9b1TdV/dZJH9tfcnS4jcj/bDsAAAAA"
+        "SUVORK5CYII="
+    ),
+    ("cursor", "night", 23): (
+        "iVBORw0KGgoAAAANSUhEUgAAABcAAAAXCAYAAADgKtSgAAAABmJLR0QA/wD/AP+gvaeTAAACLUlEQVRIia3Vy2sTURTH8e+5jdpokWaS0Liw4MJC"
+        "N4KPrYLosohgl3XXjVisRURc+Ai4tBqr0j+gO11a0ZUPcOdaUKSrQluSO7kzlYKPzBwXNqHESZqx/nb3nHs+M7OYe6GHhGHoWevmrHUb1rq5MAy9"
+        "XuakW1NVje8HE8B9oLil5UQoe97gUxFppMZrNXcaqIhwpMvjvxjDjOd5r3rC6/X6cBzLPeBiZ/SvLEaRXB0aGlxKxNfW1vb19e25LqI3QPpTwM38"
+        "AuZF4lv5fH69hVsbnAFdAA78A9qeVZCJQmHwTWazcAFYAXM+k9GvO5GjSKdUGQdaOMBxiD80Gswbo7c9zwvTwsvLy9lsdmASeAlg2vq7gCtxLEu+"
+        "76ZVtS8N3t8/cBMYbq7b8WbyqlR8P/hYrbpTvcC+7x8U4drWWie8maPG8N5a9yIIgkPdNqqaWWBvGryZsUZDP9Vq7lxSs1qtnwTG2+u94gBZ4Fh7"
+        "UVWNMfKAhB8yDZ4Ya8NJ4ERSb0e47/v7RSh36u8Ij2NzB7T03/FabX1EhKluewyAqj4HVtPgItEssDuhtaKqz1p4sZh722j8OKxKGfT7drC1wVlg"
+        "rK38E5gTiUeLxdy7Fg5QKpU2isXcXREdARY6waqaAa20lRejSEYLhdx087iFlDeRKmVjCFR5uDn+WSSayefzr7f52OS3tLZ+2VpnrXVqrXtirav/"
+        "WdcvpT3YErN5+z+21n2z1j0KgiDXy9xvhh/wE4RLBKYAAAAASUVORK5CYII="
+    ),
+    ("cursor", "night", 27): (
+        "iVBORw0KGgoAAAANSUhEUgAAABsAAAAbCAYAAACN1PRVAAAABmJLR0QA/wD/AP+gvaeTAAACqUlEQVRIibWWTYiNURjHf8+599KUxp37zstGycfY"
+        "IAkrsUApUTYWSmGHBVc2NEUU+UiGFDtloWTJitlgaYHyUWTrNnPPueedQejeOY+FueMa78z9mPFbPs//nN97envf80AblEpfYucqt62tfHeucrtU"
+        "+hK3s15aCalqztqRg6DnRehtaCUgF72fP9DXJz9nLLM22QY6AKycJvZRRPqjKP+gI1m5PLpCZOwqsLPZAzUwaIweLxQKb1qSee/zY2N6EqQIzG1D"
+        "VKcqondyuWx/d3e3TZWpqnEu2QdcARZ0IJlMRYRzhUL+poiMTcicc4tCMI9EWDMLkr9Q5TXUdsRx/Dn7u5TZKKIrVPVwCObxbMqyWX0CuU3A/SxA"
+        "CEFEpEtEbmUyOigSjkVR9G6mImuTLaosVQ0CYFIy21TNK2v99UqlMr9Tkapmxj+ZCdJkADngaAjyyTl/7PfC9nAuOQKsbkVWJ1JlwLnkxfCw39yq"
+        "KEmSHuDM5HozWZ21xvDUWv8wSZIlzcK1mp4Dok5ldXbWavq2XK7smirgnFsJHErrtSsD6AJZN1VTVa4C2bRearFTrPW7ge1T9Ts5WSqqOge4PF1m"
+        "1mTOjRwH+v67bGjo60LQU81yBsAYozORZTLVC8CUf5v6/gYghOpz4GUnonI5WQccmCbyMoTqswlZHMefoyi/HtgPDLUqUlUxRq+R/jqcCMUoym+I"
+        "47hEY0hEQm9vz90QqstVOQs0HWCs9XtV2TSpXAVuGKPLoqjnev3ihGlmkOHhkT5jwnlgz78n4uyPH18vdXXNew8sbmgNioRiFEVv0/ZsZbraOn5V"
+        "rGqUASLC6fHSB1U9EceFR832a4qq5pzzRWu9t9arc8k9a/03a713zhdVNTdjyWT+TMT+m7XJrdHR0d7mq/7wC/FQLISLGdq6AAAAAElFTkSuQmCC"
+    ),
+    ("cursor", "paper", 18): (
+        "iVBORw0KGgoAAAANSUhEUgAAABIAAAASCAYAAABWzo5XAAAABmJLR0QA/wD/AP+gvaeTAAABcklEQVQ4jaWUP0sDQRDF3yTCZd6sXUAEFVSwFksb"
+        "FawEQUTsLKysxE4rNWAngoiNhZXfQPwCgrV/0FIbC7VLoWRFC9fmIpfzcjnxwRY78/a3ww47QI6cc5Mkb0heO+cm87yZUtV+VT0h+UUyJNZZpVIZ"
+        "yjojqT1JrgPYAFBpc8+niBxFUbRZr9df0yBR1QUR2QMwULDwFwA17/0xgC+JyzgFwIKAtN689/OIQU9mdm5mo38hqOoAyXsAKDWDIYSJEMKlqp6Y"
+        "WU8RUKlU2gWgLaBmTkSWQggPJGsAopxqxkMIiz8H2/gcgG0zuyU5k1WMiBwi0fV2IABACGEEwFk6TnIZwFgLOQ+U5alWq90AdnJNRdRoNLYA9P4L"
+        "FEXRsIisZuWaoOsioHK5vI/fnbz6AXnvZ+NWPraDmNk0gNlE6BnAivd+LstPkjWS78lfD6CL5F28/zCzg/jR86WqfckxoqpriTEy2BGQlnNuKh5s"
+        "F50G2zdxl10fe6CXcAAAAABJRU5ErkJggg=="
+    ),
+    ("cursor", "paper", 23): (
+        "iVBORw0KGgoAAAANSUhEUgAAABcAAAAXCAYAAADgKtSgAAAABmJLR0QA/wD/AP+gvaeTAAACOElEQVRIia2Uv2sUQRTHv/P29nbmzbHHnU0sDFgY"
+        "CIKg2Cr4oxGiCKbUVDbiYRQRsRAVbCwiF5X4B9ipnQG7qKXYCYIiEURIQOQK3du9zZF9Ft4dYd0993J+YIt535nPzC6zz0EBfN+vO45zz3Xd567r"
+        "Thhj3sZxHBVZOwyy1s4x83dmli1PyxgzD6A0bLHKCyqVypEkSZoA9uXNEZFPSqkrYRi+LCQ3xkwCuKuUOjfsVCmWNzc3L8dxvJont8x8DcB1AHoE"
+        "cZ+uUuqx53k3W63Wz4HcWntMRJ4A2LkNaZp1IjobBMFKCQBE5AyANRE5XS6XP49j7na7jSRJZgGsAACYeal3CzastYu1Wq26Tbdh5q/MvAQAlApd"
+        "EbkUx/Fq76o5o5iZ+QaAyf44Le+zQynVZOZ3WuvDhY5szC4AV7fW8uR99hPRG2Z+obXePWwiES0A4FHkfWaI6AMzn8oKtdaHRGT2rw0LygHAADiQ"
+        "USciuo+MH3IUeSbMfB7AwaxsLHm9XvcB3MnLx5LHcXwLwMR/l3ueNyUijWFzCACI6BmA9VHkjuMsAChnRGtE9HQgD4LgVRiGe/Dn+3X+JbbWHgcw"
+        "kypvKKUeaK2ngyB4PZD3aIdheFtEpnodMo+SiDRTteUkSabb7fZ8v92m5QCAKIq+RVE0R0RHAbxP58aYBoC9ACAiH5VSJ8IwPNnpdL4Me9vMUzLz"
+        "RWb+0euaj5i51RtfwIiNLRPf9+vM/JCZf1lrF6vVaq3Iut/V96xMSmqkOgAAAABJRU5ErkJggg=="
+    ),
+    ("cursor", "paper", 27): (
+        "iVBORw0KGgoAAAANSUhEUgAAABsAAAAbCAYAAACN1PRVAAAABmJLR0QA/wD/AP+gvaeTAAACo0lEQVRIibWWPWgUQRTH/2/2zr15s+HuiMFGEL/S"
+        "hCDhtBItJBKQBKwEC9FCRC3MpTKSwo/CQggmNkknWAhip1aaRi0VomAsDLYRUTkku3Msl5ux8Dasl/vYu4t/WFjm/d/7vd0ZZgboQJ7nDTDzIjOX"
+        "mXnR87yBTvKTKs3Ml5j5BzPb2FNSSl0H4CYpQu0MSqlRa+0cgKGmRYhWjTEz5XL5aVcw13UHHceZBTDerqGYloQQU77vf0oEy+VyuTAMp4moiIS/"
+        "p04VAA8dx5lZX1//GQ84sXehlDpXrVafEdEYgFQXoKhmwVp7MZVKhRsbG+8BWKD2ZVLK3UT0AsChLgGt9BHAKa31WtT9UQCDAK4YY15uJ0kI8cpa"
+        "ewzAkwhGACSABSHEkhBi0vf9z72CPM87YYzZV6sP0cAzaoz5oJSaz+fz2R5YjjFmLj7QCAYAaWvttTAMv0opJ/HvQkokKeVVAMNJYJH6iWiOmd9l"
+        "MpnjSUHZbDZPRDfrx9vBIo0IIV4z8/NMJrO3nblSqdwB0N8tLNK4EGKFmSeaGTzPGwJwuVGsUxjwd9UWmgWNMbNosiF0A2sqZj4NYKxZfDthO4jo"
+        "XivDtsGUUlPW2oP/HaaU2mWtvdHOF8FsLzBr7V0ArXYbuwkjorcAlrsBMXMBwIUWlmUierMJ01qvaa0PE9F5AN87YBER3Ufj6fhlrS1qrY9orb+h"
+        "zmSCIHiktT4A4DaAsB1JKXW2dnzEVSGiB67r7i+Xy/MAqlGgUUe+1vpWtVodJqJWFxhZm6u4loQQI0EQTJZKpd/1CU1XYxiGq0EQnCGiUQBbLjDM"
+        "PA1gDwAQ0RcAE1rrk77vr7RoMJHSUsoiM5eY2SqlHjNzwMwlKWURQLpXwBbFbsQBMy/09fXt7CT/DxCC0Zn67nq8AAAAAElFTkSuQmCC"
+    ),
+    ("vscode", "any", 18): (
+        "iVBORw0KGgoAAAANSUhEUgAAABIAAAASCAYAAABWzo5XAAAABmJLR0QA/wD/AP+gvaeTAAABuUlEQVQ4jaWUvUtbYRSHn3ODtwU/OtjVgkJAhQqW"
+        "a5UWh+KgKHSq4F/QQRBFOpikghWM4mKLSkE3cRA/FjGtaStuinKtuIg0oINOOilVSExzOkTx5sZ8lJ7p5fx+7/N+nfcI/xLv9goxr2eBp4hMUKBT"
+        "DFhXAJI3xLdVinhWgAZH9gwYw4xP5gcKbJehxipQncHxKzfo/U4VCV0FnmSzCQPrD4kWD6GEGbG+pag+ux4hBJS65imuazGIFocQejH4it8epH3e"
+        "A0DfTgvCWjpEllDG3DsyXON+vOVhAnYnhi4DhQ49BvQQfNaOyEU66PejVmDRsWITyiRQ4PAdI4lXBK1PIOqGJEHj3iiRww7QqfsMQAj9U8vQ840M"
+        "etrR/isMuiIP8FbMgbzN4GlDPLsEtl9kBxWdfwHe3KV0DaWT5OXeRhlqrOO3u0HvrT3n0RIIg0SOmhm2PoO8Bi4dugl8xP9zAdUSNyhZkNclH9DE"
+        "D4J131PUZEGuAI9d89IKMvcX8dmVCGFyfJHcrzZsHRCPvwT2s7gO8nv+0YYTzFgj6GZKXjkF/Jjx+vz7Edw0ttgMSA0wgcn0bWP7C5YofavmZ0TH"
+        "AAAAAElFTkSuQmCC"
+    ),
+    ("vscode", "any", 23): (
+        "iVBORw0KGgoAAAANSUhEUgAAABcAAAAXCAYAAADgKtSgAAAABmJLR0QA/wD/AP+gvaeTAAACNklEQVRIiaWVTWgTYRCGn9nY2PgDvQiePKpFFExX"
+        "tIKKxZOIeqqCpb0o5OZPQdik1mjpRqX+geChemhtVSgIitSD4EGKOWQT0FK0ePBQBEEKFbTBlOx4SJvGkE036dx25n2fb5bvY0ZYTfSk23D1MTAD"
+        "3MRuGQfRpbLUDbackwjPgMZiTplEdICv30YZa8/XB485EZQHQMBD8Rm0u3a45fQiXPOh/FUDXAUrPYBwya+jAO9JN6OE6Q8/Lb2QYsSnguSyT4B2"
+        "/82AEMscRN2XQBPCOG6+k8Te2aLi8sRGAqEXiB7xIHxECQLN5SUDdV8BTQAoR5FAhlh6HwBWZhNr1r7zBMMj5nOtwI9KRQPhYVluC6rvCxfnToCY"
+        "FXx/QLuwzXPc3Z/1OBiDftMCLgBuSb5h8UVsreCZJkAr9p5hL+gyHMA274N0AQtV1coowZBJnzm5EngZDmC3jAB3PJXCaxJmB/Edv/2A/4dH0x1Q"
+        "5Q0rx7CcEeJTG2qDR53zoENAQ1W1cIZc1uGKs9MfPOrcAO5R+hewgHIVmK7g2UaeJNFUp5/OI2W5GdQ4RMK8jhoHQFIVfOtBhog6g1z8EPKGi3Ec"
+        "mCt8yhs0v5tEOAlAIvyTYGMb8NbDf5Z1wSSwuVKxMFssZzsiu7DDY56z5e/8MCKnvLr0hvuK2qeisbKk2IeSMLuBXp+GuRrgi2GbfahGgHwV1ReQ"
+        "0/Xv0FjqBCrPKd2h8An09up26FJEncPAIOh3kFvl2/8ftP+xyBLh7WEAAAAASUVORK5CYII="
+    ),
+    ("vscode", "any", 27): (
+        "iVBORw0KGgoAAAANSUhEUgAAABsAAAAbCAYAAACN1PRVAAAABmJLR0QA/wD/AP+gvaeTAAACo0lEQVRIia2WTUgUYRjHf8+0u2GZZRAGRoEhBnYx"
+        "Rwv6gCIJog4dlA6JBNFNgihzdwsGatevULBzh8AOKR5CKU1CqIhFx7QPL0p+HIKiQx9K0qjzdrBs1Z1xZ9n/cd7///m978z7PvMK6VLQrEKIAGMg"
+        "DUSLe1dbJC2gkHkFaFlRT3iLUs2MTz6ko2IxDTAlBIfuIlx1MX0A6hifeJQ67LLpZ4fcR6nK5ALSmRrMMDcxTweK0x5StndY7btsNKsLOOw16gPA"
+        "iGVh+S6i0c0d/aOjuya2C7F6gELPkwSEUCwH8T1FUQT8RLhERO9Y4wya+xB6gd0u9aYAG8hLNKihfM//ggCyULQTMlsxRgPLrvBgKcJLd5DqImAV"
+        "A9NODh+CSvC8GmvuIOE3FSzaBSg6gUyHGgsoFaZObwJRhEzH6fhg4WTca4xXKcoeRmMzEEgUBj4hnCda8sqRECeN6KEv+DOOAX0JxrNdQP3M2zoR"
+        "PSnQEgzAKJxlZutZYO3GWCsFNDA+UUZT6edkQf9hAPfyfxPIuAA4b30A4TZRvfZfv0sNVj2+EWuuDdjrmlDcImTWU96+ITWYMZrJlh9dQHkSGQFu"
+        "kJ/Xx/WBnd5goVgO83MvgLIE498AyyF7HL9mEjaPJA9beajjNYBoRaDOALMO+VwU/QQHa0Ct22e1hIda0Uog4yiRA9NES/qw7RPAV4caPkQaCJmP"
+        "MV5vd4Ml3xtvDhZgSy+wx6XeFC69cWnpS12/Co0nrl0/PJKLWugB9rutwEne/2fG8DasxS4g6Y3xT9r6ltWwou8EOIXQ7TG56B0GYOi/8M+cQ3jg"
+        "IZXiHWRZSggONSJcc7bwHk3VMTbZns57YzMrP8sIqBYCehuG2JCuSypAcLASkQioMWxppF5/ttryB4JD2pqSjUvnAAAAAElFTkSuQmCC"
+    ),
+    ("copilot", "night", 18): (
+        "iVBORw0KGgoAAAANSUhEUgAAABIAAAASCAYAAABWzo5XAAAABmJLR0QA/wD/AP+gvaeTAAACTklEQVQ4ja2TPWhUURCFv7l5iRE12ew+XS3iTxER"
+        "QRCMETtRsVALLcTGwkJEkkawsA4BC7GxiCIiNtaJipWohSIIgiCYYITYBAnuvrdv86dkk73HYn+ymg0IOtWdOecezszcC/8pbC0gSZId3nPUe3YB"
+        "MuOrmX+VyWSm/koojuNuyd0GzjTBPTAC5athGH5rBFxjks8XrkjuE3DQjDfAlxVUE2a8BQ5Dy1g+X7zctJUomumLomQuiorH61cli6LkZRQlLyXV"
+        "3cVx8UQUJfP5fLF3lSPJnwKehGHqRb1vMwHjwHj1DEAmk3puZk+d08laLWgwtQkoNDG7vTqb30JSLNG5Ssg5dntvLY3k6em5zbB8FNDs7Gymo6Mj"
+        "bpDqMbNS3b2kII5nBkHXgR/AKOidma2TuARMUtneTjMeSCqBHQLOAhskboRhatDiOLklca1it2WPWXkAtNvMloEX6XTqDkChUBwAjklqBZuQWobN"
+        "yp+r7m5aFCWLQBtAGHbVN5PL5bYGQRCm0+lPFaHCvqWltlw2u/F7jRNFSW0BJVcT+TPMWoe8t5Fa7r2NBEFpqBkXaHPVuTQRIgBaG0qBZK3NuMCC"
+        "k3QeWABIkiTVAD4G3VtJdV9itJYVi8Wu6nHeOZ0zgFxupsc5fxfolXgI9igMOz80PkIASS6OZw+AvwBcBL0rl11/Npua/O1T5vPJETP6gdMSC2Z8"
+        "BKaprH8bsB9ol/RMsuEtW7pe10fRrOGpqan17e0b+8y0V7Ksc0hSznsbW1ycf9/d3f1zjVn9e/wCtagDwrBlaHcAAAAASUVORK5CYII="
+    ),
+    ("copilot", "night", 23): (
+        "iVBORw0KGgoAAAANSUhEUgAAABcAAAAXCAYAAADgKtSgAAAABmJLR0QA/wD/AP+gvaeTAAADHklEQVRIibWVTYgcVRDHf/VmHNiPkOme2d49iAYl"
+        "BFfFiwgeoibBiCLEg6texcMGEeLZk4goePAQ8CBIvOQQ4lESRHQxaBSEBEISDwFF3LBZ571+b6azOTg90+VhPpwdZz9EUpduXtX/R9WfftVwF0N2"
+        "W2it3aOqM8BGkiQb/xuepq3niqL7uogcBuZGUn+KyIoqp+r16jf/CZ6m6b2q5hTw7M796dci+katVrs5njH/Boe3Vc2NPvgWcAkYF94ELoOsgxxV"
+        "NTfSNJzYtgfnwjHnglobPvPe3zfsTVWca37iXFDnwklVHU4cQtjnXPi8p/Mvbgm3tnneuXBpVPxPLhxyLmijEZ4az6mqWBuuOBe+HD3fZIsxegD4"
+        "UUR0HCAipV6NlCfkVEQuAg9tCVfFAN3Jc+li71kc2CLfAUoT4VmW1YAEeHCSVISX+2+vTESr7AeSVqsVb4I3Go3ZPO98AEwDz1vrjzebzQhgff12"
+        "Ym34WJWDInIeeCZN/UdZltUBms1m5Jx/U0SPAtOdTvfDRqMxCyBZltXb7e4FYFGE31S5DIMuh9FV5f25uehda8N7IrwzboGqnjVGHlflAeB6pVJ6"
+        "Wqz1Z0Tk1X7N9Xo9esR7/6iqeUKVugjOGP02iqLfB6AQwr6ikCO9vFoR/TmO42vOhWvAwz0b5UxZRJbG/Yvj+CpwtWdZa7+qzAFDeLdrkm5Xv5uf"
+        "r/46yf/+JEuGCbd0NESKL6D4YXV1dQpgbW1tGoqLpZKe3U4HlLYF9+BMA5WZmZkKwNTUVAUoA7M7aQ1wYQd8B9B2u90ByPO8AyiQ78BeMcboMVX5"
+        "qn8Qje4UgKIolkVkaWFh4Q5AkiQbIvKaMbo8WtfXRf1pz6l2XgIGi8m/5VwIzoW/nAunrQ2HVHXT5zYeqlpyrnnYuXC6r0ut9ccHu2nTgmq1WnG7"
+        "XZwQYRmYB1Lge1WuGMMfILdB9xQF94vwGHAQiIFbInxaKsnJarUahoZu0dE93vsjquYF4Elgkd7tHcQd4BfgJxE5F8d7V0SkM87Z9T/Ue7+3XC6X"
+        "8zzPa7VatlvdXYu/AQ7IjJU/gleTAAAAAElFTkSuQmCC"
+    ),
+    ("copilot", "night", 27): (
+        "iVBORw0KGgoAAAANSUhEUgAAABsAAAAbCAYAAACN1PRVAAAABmJLR0QA/wD/AP+gvaeTAAADp0lEQVRIid2WTWhcVRTHf+fOyxfYZL4hUZrqQqkI"
+        "lZZa1FIQpBIUF1LJQouIRUStILbdFCpF/MAQBBWyEsG0C+2ikEgjLlyIUApacOPHQlHRNPru+5gEmmQm7x4X85LMjDOZSHf9w3DnnvO/5/+/d867"
+        "b+BmhWyH5Pv+CGQeF5H7QG8FyYGGqvInyBXV6my5XF64IbEoinY5J2+r6pNAZgvqGvBpJsPpXC73+/8SU9WeIIiOgbwL3NLNcQOWVPVUsZj7SERq"
+        "XcWuXVsq9fSsfQHsBWrA98BvwArofpC7Gpb/BPot0AfsAu4FeoDvajVvbHh4h7+lNWujGWsj9f1oslKp5Ft2bHw/vmRtpNZGs6pqGvNxHOd8P5pM"
+        "8xe3FAqC4DZrI2dtNNOZEz9nbaRBED3bmRN9bm3k6o21iSZnzskeQFT1UqdCqlpNx//8Jg2cOUAymcyejmLAjnSMOxUCRtNxZ2cxovpoBjuKGWNc"
+        "+q2J1FLqIICIeXALQ+vrk45iqnqkXqhesBVhGN4D8nDKPRwEwd3teMaYQwDOuSONcUkXekEQvwhMAL2AA3nHOb3Q12f+WF1d7c1keg+p6iQwDDIB"
+        "ehKYF5ETSVL9ur+/v7aykuw0RsdBTqYbqYK+VijkpkQkEVXtCcP4oiqPpgbOgewD3d3G9HXghWIxN21t9AwwBQy04f0AXAWeTuezhUL2CfH96KwI"
+        "ZzaPkrPFYvZNa+MxEblfxOVVjRPRn51b+6xUKs2vc33fHzHGG1eVO0WcUTWhql4uFrNz1sanRXh94wiFM54Ir7baSq+amfTTEanwe+1yvh81zVU5"
+        "Ydhs946wtrLf2mje2uiN5nj8lrXRX74f7+tWAxhsfc7aQsQ9AAyL8FhzXMeAEWPad28rDKDb0bvBPIAa4JNuLOd0BUBVlptWq6zU83J9G2Ife4VC"
+        "9lgYRquq8jyACKOq6onI2jorSarTntebd465ZjFeEtFHkmT1fHNcvSCIRzcjMlUoDL2ysf0giMdV9X2gDPwiwgeeZ6aHhobCbbgGYHFxsVCrJUeB"
+        "46rcAfwtIscLhewFaDnrMAyHnDOnQF+mfr9VVeUrY/RLcFcymcyP2Wx2o6crlUo+SZLdqnJAVQ+DPET9BqqAfGiMm8jn85WN/bVzGATBoKocBfMU"
+        "6AGa79Bl6m/tAZD+hrhT5bKInldNzpVKpaXWul27aGFhqex5awdB9gK3g5ZVGRBhGeQf0F+Bq7Wa903XvwE3Lf4FOJG7ZMaLoPgAAAAASUVORK5C"
+        "YII="
+    ),
+    ("copilot", "paper", 18): (
+        "iVBORw0KGgoAAAANSUhEUgAAABIAAAASCAYAAABWzo5XAAAABmJLR0QA/wD/AP+gvaeTAAACMUlEQVQ4ja2UP2sUURTFf3cmm913Z5ddSUQt/Ick"
+        "iKAIamwlioVaaCF+AQsxjWJhHQIWIkiKCCJ+hY2KjZJYWAliEdCQFNqIiIEEZXdmNokz18KZMCa7IOit5txz7uG8+3gD/6mkF1GpVPb6vj9qZvsB"
+        "E5FPaZq+iuP4818ZOed2i8gkcLELnwJNM7sRx/GXIuEXgapeE5FpYFBE5kRkFRgAMLNFz/MWgCMicrNUKq2sr6+/2xLNOTeiqq0gCM4UEzvnZp1z"
+        "s8V0QRCcVdW2qh7Pe97GhMh5M3sahuFMwchEZF5E5gHLm2EYvhSRZ8C5vNdXMKoBK1uiwp5sN3+UmS2LSH2LkZkNs2ln1Wp1e5qmo2ZmtVptoNVq"
+        "LRfoITNb2wgC9KnqOHDbzKJs2W/MrCwiV4GPmW6fmT0WkTXgJHAJCIA7URSNi3PunojcAvB9/2CSJGPAMPDTzGbiOH4A4JwbE5HTQAlY9H1/KkmS"
+        "hew0d0VVV4F+gCiKijezU0QG2+32+wwfBpbCMPyWa1Q1v4A1LzfpsswJM2sWcNPMJrppgX4PiHqQfWZWKuLsWN0q9IArQAjQaDQaBfKJiDws4EfA"
+        "dA7q9fq27LMNXAagXC4POedmVPV7EAT3VfUY3R+0p6ongiCYVNUfqvqiXC4fYLO4Wq2eMrPrZnYBCM1sDvia6XaJyFGgIiLPkySZ6nQ6r/PZXr8R"
+        "V6lURjzPOwTs4PfzWErT9EOn03kLxD3m/r1+AW90y1C0uxfIAAAAAElFTkSuQmCC"
+    ),
+    ("copilot", "paper", 23): (
+        "iVBORw0KGgoAAAANSUhEUgAAABcAAAAXCAYAAADgKtSgAAAABmJLR0QA/wD/AP+gvaeTAAADEUlEQVRIibWVT4gcVRDGf9Wve3Zedc/s9jpZL6LB"
+        "EBZjJBcRPagkIQgixEOiXtXDKijJ2ZOoJ48BDwGJlxxCvAiSIKJLgkZRUAlJPIgRkYD4Jzu7cXp2Z6any8P2LrOT2dnNIXVpur76vve9et314C6G"
+        "225ho9Goich0r9cD6G6HI+PAOI6fAV42swPAjgHoLxGZB05lWfbFHYl77+8TkVPAoW0Y/NzMXl1eXr4xDNzWFu/9cRH5BJgF/gR+AQqgPlB2A/i1"
+        "NLdPRF4Pw7CV5/l3m1pQ1cOqaqr6off+/gFIVPWDEjvBwI6r1epOVf2oxJ4bJ35eVX9gRLuSJNmvqlatVp8aQRVVvayqnw4mg6GiWeAbwIbZZuYA"
+        "wjAMR4gbcAl4aJx4ICL9EWSKothTPmdH4UDO0Bmui9dqtXuAGTPbNYoZBMGRcgcvbCK+G5ip1+vTa4m1lZIwDN8HHgd2RVH0t6pe73Q6K0mSzERR"
+        "9K6ZvQicF5FDYRjG3vufut1ue3JyMnXOvQK8CVSKokh7vd4FoCu1Wq3R7/cvAnuA34AfgSNDrvrAe+12+21VfQd4a7gFInLWzB4FHgSuOeeeljiO"
+        "z5SuAK612+29cRw/YmaPiUjDzP4tiuLLlZWV39eEqtXqziAIDpb4P0EQfN9qta6q6lXg4XKxM6GZHR1uXpZlV4ArABMTE7udczuAdXERmen3+xc6"
+        "nc71TfqPmR0NuP2L2RDOuY+BrwFfplRELjnnzo7jAW6scOlSgUqaphWAqampChCKSLIVNxCRi+MKzCwHrNls5gCLi4v5atp6W/Dmg0qlchj4rMyl"
+        "QzOFoijmynPJylTLzF4ys7nBupKXlq/n4jh+fg0T7/0bqtpU1Y73/nSSJPvZ+jJxSZIc8N6fVtWOqt5U1dcoZ9OGAVWv16fzPD8GzAH3AjeBr4DL"
+        "wB9m9p+I1IAHgH3Ak8A0q6P5ZBRFJ5aWlprrjjdxFMVxfNDMngWeYPUH0wE8A34WkW+Bc1mWzbM6WzbE2GtuMNI0nczzPIyiqLewsHBru7y7Fv8D"
+        "JUYAcHZh5HYAAAAASUVORK5CYII="
+    ),
+    ("copilot", "paper", 27): (
+        "iVBORw0KGgoAAAANSUhEUgAAABsAAAAbCAYAAACN1PRVAAAABmJLR0QA/wD/AP+gvaeTAAADcklEQVRIid2WT4gcRRTGf6+ndmbqTU8PO2LAVUy8"
+        "RCNqJCEGzSIIEln/ghhyUBGNqGDUnASJh4CgoOQm5Cia5KCXhawkouBJCAETyMU/YETBhKjrTka3e2d3dud5mGrZHWdmR7zlg6a6qr7+vldVr6oa"
+        "rlbIKCRVnQAeBe4CrgfGgTngF+CMiMykaXr5f5mVy+VNhULhHTPbAxSGUJfN7GMzO9hqtX4eRBokMKaqL4rINLANiNYJOhKRO4B9xWKx0W63zwOd"
+        "XtK/RhbH8bWdTuezYNIGzgM/mVkL2CEiN+dcM/sO+DqKopKZbQLuBMaAs1EUTc3Pz/8+NERVPaGqVqlUDidJUu8dgaqeVFVT1ZneEddqtfFKpXI4"
+        "9E8PNfLe36CqHVU9MSSYfSGYZ4dwPg06E2siXV0Rka10p/bkICERWQqv7SFxnwo6WweamVk1lFcGqZjZxlDeOCSgRuAkA80IGSQiCYMxGcpdQwLK"
+        "v18ZaBZF0ROBPEkfxHF8G3B/qO6O4/jWfjwRuXe1Xo58nznv/X7gFaAgIrePjY2VisXinPd+yTlXc849CHwEVM3sXRHZZWaPOeculkqlP8rlcsk5"
+        "d4tz7gDwAt012+ycu7K8vHwWMKG7gaeBh8KojonIdmBLn6AzEXkpTdOjlUrlGTM7Avg+vG/M7JyIPBXqM1mWPe5U9c3cKEzBhSzLnlPVKTO7W0Tq"
+        "QMfMvheRT9I0vQSQpumHqvqFme0Vkc1AZGZzInI6y7JTqnpwlfkjqvoG3vs/wybMn0P91uG/QlUP9eg2IxGpjvDhDlW9pKpv9bS/raoXVXX7CP7J"
+        "egcsAGZ2D3Ad8HBP1xQwMSh7exEBNgJvvXtvlHvRIrrpPFxJpBVeF3q6WqE/G8HsA5dl2fOqukh3bwBsBBywnLOyLDuqqnW6Z95qvCwiD6Rperyn"
+        "3QWdHEeyLHv1n5r3fq+q/hoy5wfv/Wt9rpihqFar13jvD6jqhaBz2Xu/J+9fM9fj4+O1xcXF14H9QAIsAV+a2efAmWKx+G2z2Wzk/CRJ6u12ewuw"
+        "U0R2A/cBRaAJvF8qld5rNBrNvmY56vV60mq1ngaeBHay9gxdoLtWHiivau8Ap4Hjqnpsdnb2r17ddbMojuMNKysrkyKyzcxuEpENwWjBzH4TkR/N"
+        "7FyhUPhq3d+AqxZ/A46UKJNTgwUwAAAAAElFTkSuQmCC"
+    ),
+    ("gemini", "any", 18): (
+        "iVBORw0KGgoAAAANSUhEUgAAABIAAAASCAYAAABWzo5XAAAABmJLR0QA/wD/AP+gvaeTAAABaUlEQVQ4jaWTv0tCURTHv+e+Zz5LoRoL/4B0T7Gt"
+        "gqAhaCyaGpob9LW+VeiJi4NQtESDS0+DCBqckqQ1/4F+LUIR+QpR72kIQZ5PL9IZ7/nczzn33HsBRRQPigHLquoqTqiA7/nF6NxPa0HFKStBypWe"
+        "5A6Ap391xIw9EO2qOBqXtI+cFElxB4CFROLQ3nqYuKOsWY6QFCf9glLgrGCVwhOJsmY5EmByACwNLMfbruGMkg2J8mknEWCqA1j14dfarnGfM6+W"
+        "vQmyrKo+0/qK6oJSDOyAeROK2QFgEF1D4oL0bu3TmH0RsUaTiTXJEgxmTSEYUDERMfc6UxxrNHmocj7tJCSJUwBx/1bwqEnse2/Q9wgFqxRuu6FL"
+        "gNc98G2Xg9uZ4w3Xu2fkLP5kRh1ArN+J5GDSTzJWBAC2WUkSowYAqgepDDtdvsllKhUVp/60wDmDOv8WCV2rCeauklMB0++vzx+h8JuK+wUSiYj0"
+        "7eMzIQAAAABJRU5ErkJggg=="
+    ),
+    ("gemini", "any", 23): (
+        "iVBORw0KGgoAAAANSUhEUgAAABcAAAAXCAYAAADgKtSgAAAABmJLR0QA/wD/AP+gvaeTAAABxUlEQVRIibWV32rTcBiGny+JNZ3SMTwShgw83J1s"
+        "szuRYmG7AQ8GdZvLYGLAYffH2IPpHagbGygdFQ97GYIw8c8FiJZuaZfs80SGCzH5Bdx7mLzvw0PyC4EC8f2uW6RvFSlf7/UnLw1uWVov0hfT4ovV"
+        "tzeGkfPNCZ2bCztTv4xkTOHDyJ4DRuJydM90Y2T+vLFfxrn6CWRckCM7tCcXdqYGeTsjc7HdxyDjAIrejtzTNaNdXiF42K6KyruESCyqs41ns++z"
+        "tpnmf8B7KT1bRQ5aS+3prH2que933Uq/9wjwcgRi0KYTXllPewcX4Bsr+6MlLddRXQEmsqwS+azK1qkd7nmbtZ/n8KbXGSsN4wmxqCNyH7hWAJpM"
+        "X5GXFtZuaOvXC+ZNrzNWinReRBeBWwWgXxANBpb9enVj5se5eVrT97vu6HFvTRUPsDOg5s88mdZSe1pFDoByyu1jOeNuI6h++Nc+/5wvH84ItEme"
+        "8zPuZIHB4Atd3K52RGXz72squp4HNoIDaHzyBPgOIMhRb2Tw1GRnBH/Qqp2ABgCIbvl+bfjf4AAlJ34F9IforummUILlw+0i/UK/OWJ9c2nwXqXy"
+        "sUj/N5hsnf4dSXfCAAAAAElFTkSuQmCC"
+    ),
+    ("gemini", "any", 27): (
+        "iVBORw0KGgoAAAANSUhEUgAAABsAAAAbCAYAAACN1PRVAAAABmJLR0QA/wD/AP+gvaeTAAACCElEQVRIib2Wz08TURCAv/dWiLVW400jWg9eDUZP"
+        "xqBGj/zyUv4DtaRebFPQ21pCTAXLQbHUP2HxIBbjDaMYT6Zo1JsJkNjEm0kphCrd8YAxNLLp2zXtHPfNN9/MvuxkIUDYttMZhNNBoP1rnSfbJtOW"
+        "1dsWWeF6oQORhBNzrJbL1g8evgJEy9FQT8tloOIAornhm/STPJUunhHk/R+ujqY7mR34YsobT+bEHEuQRzsatHAlb9u2cQ3jxHI0NAaca3yqeiIb"
+        "Z23TGkavcSpdTAjy0CNfBEmkJgbz/yVzYo717cTeDHCnSa6AjHet1Oyh2aG6b1lu9NkpXJ0Hzjfr+G8x4e0Wejg92fe5qcy2X+2JbFQvapFrAjGC"
+        "bZi6gqcIT46ubr7eOam6d3v+UMevrSOWVn2CugkcCyDwilWUmlao+U3N938mO7BevQxuHNQgwSZzQeZcRf74cm2hYTIv4sFosVu5Mo2POwNZREsi"
+        "mb36abdTz85T2f6PlXDpgig1Bkgziyi5WwkvXfISgeF3lhspxhF57JEvIgynJgcKzeoY3Unyfv8MyPhuZ6IkYyIylgF0rdRsRL1rFPFmbd9SxrSG"
+        "z63/4rRQL9HqrQ9wa6L3A/B8u00160fkWwagtd5euCIzvlm/QOhHeQFYroRLi37ZQJEbmUsF4QL9yrl1edk2WTXy82sQ7jfv0LperpjSgwAAAABJ"
+        "RU5ErkJggg=="
+    ),
+    ("windsurf", "night", 18): (
+        "iVBORw0KGgoAAAANSUhEUgAAABIAAAASCAYAAABWzo5XAAAABmJLR0QA/wD/AP+gvaeTAAABsUlEQVQ4jd2Rv2sUURDHP/O4eB4Y7nK7d5iAnY0E"
+        "FewFxc5WOyVEBMFCBC1sUwiKpVj4ozHBUoiQPgTSWImIIHjgFQf+2H379jgIkQ1vx+LWsLdc8gdkuu+bz8x3Zh4c3UjTtHVQTlVrzrmzqjpzCCNJ"
+        "kiwa73mvqmYa4NxwM8/lS5IMPw4Gg8a0RkkyXFM1Xw1wxbnh/SoQRTtdVS4W8kKjceLpAUNdAzBjd544586Vs8bsVqe8F0Xu6pRGBsCI8AOoey9r"
+        "vZ7WK1AKvAV+AmKMvBmNRkGF+QusGu91GfAinG+308dlQkTuhuHcrTw3l4AdYCHL/MtJhpUwnFs23W57G+TZeEV5EMfp5TFw7JT3+gug2232VOVh"
+        "UXvd2nQJIIqik6pq9/cLguYK8KlYdd3adBXy9bJzp9N6BWwU8rW16TtjZrZBzH4jEcnA3wR2gSawBCxUr7q3V7sN8huoAzeA0xMXBwjD8BvwqFxY"
+        "q6kv6/n52Vg1v1N+Ux0zE18cBK0XwIdCfs+y7HN1qk6nvQE8L+QfkXyryvx3kCRJFvv9/vGpQBHW2jNxHM8exhyR+Ae4f7Cux95/ZAAAAABJRU5E"
+        "rkJggg=="
+    ),
+    ("windsurf", "night", 23): (
+        "iVBORw0KGgoAAAANSUhEUgAAABcAAAAXCAYAAADgKtSgAAAABmJLR0QA/wD/AP+gvaeTAAACL0lEQVRIie2UPWsUURSGn3NH1hg1u7Mzu6sgSSeC"
+        "EqzSpAkWio2/IKLBzkIQBW3ED6w0WGghSFTS+RP8KCz9KhTRRpQlCDG7M5lJNlFJsjPHIjPrbthJ0miVt5rz3uee+57LZWBL/10zMzM7N8PVaouV"
+        "MAwLm2FV1QRB0G8sa/szVbXWgz0vvGNZKz+iiJrvh6fXYxuNhuP7c+/jWKaMCMOzs+GlLDgMwwERzgMC5EDvB0FwKItfWorHRBgEMKuWXPf9+aGM"
+        "EfOdjvTEsTypVqs93XgRWleXNGcb6OT09HRvVqI1OtjXl7+xEWSA70nGA7ncjlvrsO+AT2mhKhc8LxzJYH+DPjcicgbQxDwbBMHxtaSI3nZde8hx"
+        "CoPA4zSYCJPdX5AZcd3iMeM4hRfA3bRPHMvDRqPhplizKUbVPF09RDSOV84BX5Pl/ijiXntbVQ1dN/8WkjtfWJi7DHxO1vcuL0cT6fO0LE6oajoZ"
+        "5XJ5USQ+CTQTa9T3g1GAarXaI6JHWxOnH/V6eNgY3gC5xPoCzAFDqhwpleyX7Qk9L7wmwtWkjFV5JcI+oNd17XIr+Woi+wPIlbb9+4GuzxPAdQs3"
+        "QV4npRFhGBhoZ0x74Tj5caAjYZZEpBlFjAILWUxHcxGJLYsxYL7dtyyd7ba5Uil8U5WLna4GXZsD2LY9BZwCfgKoMlEsFj9mpSuVCg+AR0n5CyTz"
+        "V9JSvV7fVastVjYE//J7PM/bvVl+S/9GfwBkdMrK3IXnMwAAAABJRU5ErkJggg=="
+    ),
+    ("windsurf", "night", 27): (
+        "iVBORw0KGgoAAAANSUhEUgAAABsAAAAbCAYAAACN1PRVAAAABmJLR0QA/wD/AP+gvaeTAAACaElEQVRIie2UP2gUURDGv3nrxT/o5e7eHhoiB2ql"
+        "oCCSRgQLBcFSFIQIVpJKDQYFLQQFNViohZJKjahgIXYRwUKxSGGIBBEUQhRET5L3ZzcIBom3Y3G3ub27zd6mvw8WdubNt7+Zx3sLdNRRkmZn/a1p"
+        "a8vl8jpj5g9Za3euhGGM2Tw3Zw8Lx+E3nufl2hm01r2ZzNpPzMGrIKCPSnm304C09o4wixkhaEwAKFUquNvOxOycI8KWMCbCoDH+sRS8mwC6AEDU"
+        "Ev1K2eNJDiLa1NoAj2ite9vAesKXEAYiGrHWllJ0GpUEnFFmpjTFAgDX3nNBQA+YWSQZYnTQGP90KhgRXkbiA9b6gwn1M0QYAugGgIVIftgYs2M5"
+        "ExHGiOgUlFI9SnlKa4+rj12IO9pae6PRbTbGP1r3eKy194GZu2J8r8NtFsVi8RcRBiJ9rKlU6Mn0NK9u6q9cKBS+h5GUuecAHkUKdhvjXY2Za4KI"
+        "GKgdENfNvwDwMDL2rkLBvxbGVTD3tW5PcIYZ3yKZ80p5++tTzfcx15teOkVKqQ1CrJpiRvhHYQCPAX4PiH4i3ihlflsz0Fq7LwjoLQCnlppnxh0i"
+        "/gvQWWY8LRbzQw0wADDG7GUW7yLGyBT4GgerTuBfB/hi3BozboWwhmMupRwHaDjOlCQpuy8DmGhX13KnpOy+AmByJTAi+gdUTqLxOrSHEdEiUDkB"
+        "4E/T0s+kD7mu+xngCy0AgR/LwmrGLwAPAFispX4T8aUkGABImb9HRM/qjWMKCO4vxUlma22J2dmeydBkNpvV7WChlPL3ALzedXPj1Z3qqKMU+g9g"
+        "7gXWdL2rRwAAAABJRU5ErkJggg=="
+    ),
+    ("windsurf", "paper", 18): (
+        "iVBORw0KGgoAAAANSUhEUgAAABIAAAASCAYAAABWzo5XAAAABmJLR0QA/wD/AP+gvaeTAAABjUlEQVQ4jd2SMWsUURSFvzfu7Mw9dxYXXDBqq4UR"
+        "rW3iD5D0FoY0gp2glT/Bwiq1jVE7C8HaSusU2gQRTAwoAdFYDLrszPBsZmUdx/0BOcWDy/veue8eLhxfjcfj8ZLrgbtfBtIlTCiK4hJm9gpI+gB3"
+        "fy0pStoBrM/FzJ5KikiKZnavC7j76dYkSoruvtVnJOmnpJgAhBAeuPuVRSDGmHTqO5Ku93gl8+MjkMUYnwBZBzoCHgNfgAA8Go1GpzrMFNgmz/M1"
+        "SXU74sOFL58xsxsAWZZdkFS2Yz7vZHQX4ERd1wdpmubAWgjhapZlb2az2f5gMFiNMU7ruv7UNM33NE2/AevA6nA43Kuq6q27r4QQVqqqejc3Hkra"
+        "aTv+kLQt6XOe59c6wb5smamZPZP0wd03/wQFzJIk2QB+ASeBTeDsP6kmyS3gEMhCCDeB838lDlCW5W6M8f7iwxBCs1iXZfkVuN3xb+hRkPSi3Zv3"
+        "gPdB7r7VjnhoZuf6GJivPOT/AwCKorg4mUxGy5hjot8jdmnycsOFyAAAAABJRU5ErkJggg=="
+    ),
+    ("windsurf", "paper", 23): (
+        "iVBORw0KGgoAAAANSUhEUgAAABcAAAAXCAYAAADgKtSgAAAABmJLR0QA/wD/AP+gvaeTAAAB70lEQVRIie2TPYsUQRCGn+4R2amewQUXT0HuMhEU"
+        "MdrE5DBQTLw/sIJiZmDiBSKIHxipGGioh1zmTxANTAS/EgVNxIsu9gtnehm4mTKwZxmX3dlNxOQKGuatfqr67aIHtuN/hJsLcm6h2+125+xp4zhe"
+        "REReAtGMxvdEpBKRwjl3to1N03S3iHwQEUVEVESuTIM7nc5SYOo1TJLkcIuR1Zq1IXcjjuP+JDiKol3j51VV9QToTOJVdTS6uvkOYB2QaY7G4lAc"
+        "xzdnQRbYBDDGHBSR2y3sO+BjLYwxl5IkWZ7CDoFn1hhzHtCQvCAip8ZJVb3jve97748Aj2tjVVWtT3pBqrrsvT9p8zx/boy5XxsC1tI07TVvF0XR"
+        "07rOe38R+BL0YlEUD5qNjTHfh8PhWwgzz/P8MvAp7O8ry/IR4Xmq6unGzQAyVT0DbIVmA+fcIOx1VPXE6KD6wzl3VFXfADtD0WdV/QH0rbXHsyx7"
+        "0XQoIteBa0FWwCtgPyDe+z0j58H9e2PM1cbcDgATnyeA9/4W8DpICxwDlpqMbYo8z++q6l8OW2KrLMuBqv6aBtgxXanqOeBnM6mqXycVF0WxYYxZ"
+        "HWO/tVoSkRURycJv/LAV/sOvBTYXkZVZPEDinFuYBwRwzu3t9XrpvPx2/Jv4DSrVprRlmBfeAAAAAElFTkSuQmCC"
+    ),
+    ("windsurf", "paper", 27): (
+        "iVBORw0KGgoAAAANSUhEUgAAABsAAAAbCAYAAACN1PRVAAAABmJLR0QA/wD/AP+gvaeTAAACM0lEQVRIie2UPWgUQRTH/28PN/ve3MlxHmiIpIid"
+        "oCCSRg4EFexFQUjASqz8gKBgIyioaaJ2dhoxYiN22tiIhYXiR2ejEcUP0EKU3Azxjn0WzobJeuxuau8PCzNv3m/+8/UWGGqoAtWSJJno9/s/KuaL"
+        "MWZPHMfS6/W+VTVh5s1xHHcgIh+azWazAjAmIosioiKixpirFY0OiMiyiChERJl5oQwyxsxlRtnHzIfKOBF5m+VHAEBEU8x8uAhK03RTPkZE15l5"
+        "rMRvNGtEOXC8bKU5bSCieQBUJTkCoL7dBHAjXEBF7WPm41XNHmYdItrLzKcK8t+p6gyAywBcwM3W6/WtBdwDAEchIqMi8j24eGeM2ZbPFpH58JiZ"
+        "+WDuwbwEEA/gHsEfc2St/aqqx4LxRFUXAIzkuC/OuY9Zxzl3D8CtYHwHM18YsKvn8FcVefA+gJtBwnZmvhj0RwBM5mdJkuQEgPdZn4hOJ0myO9jV"
+        "JBGtLHrlFbXb7Ya19jWACR9SALcBPAMwBWCjtXZL3pCZO0T0GEDNh34CuEZEy6p6kojudLvdmVVmHtxFRE8CMNTiIDO/g0sAzg4aI6IrmdmqZ+6c"
+        "ewpgdhBUJGvtOfy9m0L9U1PW2vMAXqzRrx9F0REE5VDJDECvVqtNA7BhkIg+F020tLT0RlXP5ONpmn4qXaoxZlpEfvsf7i9m7pRCABlj7ga196rV"
+        "aq2vwAHMPG6M2d9oNNqVAC8R2elLYN1auKH+c/0BMoadVD4qKFUAAAAASUVORK5CYII="
+    ),
+}
+WORDMARK = {   # (theme, px height) -> PNG base64
+    ("night", 13): (
+        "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"
+    ),
+    ("night", 16): (
+        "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"
+    ),
+    ("night", 20): (
+        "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"
+        "J37Czab4D1+J+Bu4yI/bAAAAAElFTkSuQmCC"
+    ),
+    ("paper", 13): (
+        "iVBORw0KGgoAAAANSUhEUgAAADEAAAANCAYAAAAAJIbKAAAEqElEQVR42pWWX4hdVxXGf9/a586959ybCTPVoVjTGFu1RURqEV80RIuIQmkLRmn1"
+        "QRDaB7EESimK0EaKD0IfNBBRCi1WNDpgifTBIoglD30oTfFJsBatWpxOmHRmOjnn/jl7Lx9m33hIZ0y6YXMva6299/r29621j6qq+isQAAEGODAF"
+        "eu7+I+ANST8EZkCvE+PufhS408y+k1K60Ov1Pr+9vX0x7+XsPwxIg8HgkJk9L2no7o/Vdf1UziXyLkYh6UPsZnTZKAlJxBhvBFozOzL3d+NijFVR"
+        "FNcBh4DFtm0X/k/Sc/CXAbp7H/gwEFJK7wWKPHk3QIoY471AMrN7Jd2VUtoBHgIumdmfU0pbMca1zMT7JT0B9N19czqdrhVFEebsSfL9bj3P7lC2"
+        "TYBSUgO0eXINbP4PxHg8PgNQVdVHgLuBSV3XzwDjTty/c8zvgEG2fRPYdvdSkvKh7JVoWZafAu6WtCjpNXf/ZV3Xa+4eMkgBK2VZnpB0C/BsXdfP"
+        "XyuQIifVunu1mwuqqmqprusLHfp7ZVmeBu7Mt/dI0zTPZl+7z94BiMPh8Gvu/pSkXsd3ot/vHzWzJtcekr6Xzwd4oN/v3zGZTP54ZY24oz8dIxxb"
+        "wVklCdxyQNulW9Lc5kAcjUZD4Ev5EAO+UFXVbdkf9pPQ8vLy4hxASmnN3c+4+1jSoRDCw0VRNJ01r7v7r9x9DLiZ3ddhcxfAo5iEf/YFWq0SBe6P"
+        "YsVVmHIg7OzsbFRV9UXgGPBpM7snxvg08PE9tD5f5zHGkFL6bgghAefqun6pqqqXgE+4+wfath1IaiWFGOOp8Xj8RFVVrwI3S1rq7IWDdJL0t68P"
+        "V95zkM+RFP9ehz/o5NZmcQ110wLUdX0eOD8cDs+nlO6S9LEDBw5cF2Ns9gGhra2tt4BTZVk+ADxUVdUN7n5Eku1RQw4Ed286sgLgN8cJWiWu3z86"
+        "2u/p1/3A9SrgsOJr6/dXX7kqiH6//0FJ7zOznbqu/xJjTGZmgE8mk+WiKC7rNaUUcp0ZkJaWloaTyeQVSUfm7bnTwbSHBN9hPw4cXyX5t+mvz/zJ"
+        "QdD1m1OfARxc0E1b0X5uV5OTmT0eQjgHnM3tcNapna6UvGmai5m5KdBOp9PbgSPu3qaUHu/1ekvAi3u9A7nFvuNtWLodE/jGdHQT6ObNiSdBIeht"
+        "TjwVxkeLK3V8ZUuT9Gb+uzIcDr/q7p+RlNyd0Wi03jRNkdcslGX5DXd/C+hJ2o4xLpqZSwru/sZsNhsAN+zRNl3SHVVV/cPdb8x1NusGDEK6eCna"
+        "tDB6rZNwVBiKiYld0W4FLHQoFfALd5/kVnwG+Fam/rmNjY233f3gLlYdNLOfhBDOhBCeMbOzkt4Gpu4uSaeB/0g6nPcd5N9+9t8j6TlJi4C5+wsA"
+        "P3sZ9+OE0el6TeLU0kDWM0K/wEY9CfhB0fkEWAf+BVwIIcxvweq6frmqqi9L+r673wqM3f33ZvZgZmoN+Ccwc/f5K2xZii+mlE5IOgksA2fdfUHS"
+        "bcDrIYRJSulVYODu54BPAofd/bdN0zydQUZWd98HHtt5ZOPN0ZaZ34er3Z6mJ1d+eunH/wWltSusPD8WiQAAAABJRU5ErkJggg=="
+    ),
+    ("paper", 16): (
+        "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"
+    ),
+    ("paper", 20): (
+        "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"
+    ),
+}
+# --- END GENERATED
 
 
 if __name__ == "__main__":
