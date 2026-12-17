@@ -168,6 +168,8 @@ module T3Lab
         def queued(step, ahead, behind)
           step.ahead = ahead
           step.behind = behind
+          a = @agents[step.agent]
+          cursor(a.name, :waiting, "In line · #{ahead} ahead") if a && ahead > 0
           refresh(false) if @enabled && ahead > 0
         end
 
@@ -176,7 +178,16 @@ module T3Lab
           step.granted = Time.now
           model = @host && @host.model
           step.document = model ? Tools.model_name(model) : nil
+          a = @agents[step.agent]
+          cursor(a.name, :working, "#{step.caption}…") if a && step.tool != NARRATE_TOOL && step.tool != CONTROL_TOOL
           refresh(false) if @enabled
+        end
+
+        # A live state for the agent's cursor on the model (SketchUp 2023+), when it has one.
+        def cursor(name, state, text)
+          @overlay.set_state(name, state, text) if @overlay.respond_to?(:set_state)
+        rescue StandardError => e
+          Log.error("agent cursors overlay: #{e.message}")
         end
 
         def end_step(step, ok, error, ctx: nil, refused: false, busy: false)
@@ -201,7 +212,15 @@ module T3Lab
             @touched[key] |= (step.created + step.modified)
             @touched[key] = @touched[key].last(5000)
           end
-          @overlay&.update
+          if ok && @overlay.respond_to?(:step_done)
+            @overlay.step_done(step, a.name, a.color)
+          else
+            @overlay&.update
+            if refused then cursor(a.name, :paused, T3Style::PAUSED_CAPTION)
+            elsif busy then cursor(a.name, :waiting, T3Style.waiting_caption('SketchUp', step.seconds))
+            elsif !ok then cursor(a.name, :failed, T3Style.failed_caption(error))
+            end
+          end
           zoom_to(step) if ok && @follow && @show_on_model && (step.created.any? || step.modified.any?)
           refresh(!@hinted)   # the first call of a session opens the bar; later ones never reopen a bar the user closed
           @hinted = true
@@ -233,6 +252,7 @@ module T3Lab
           a.step = step_no.to_i if step_no
           a.plan_done = done ? true : false
           a.last_seen = Time.now
+          cursor(a.name, :done, 'Plan done') if done
           refresh(@enabled)
         end
 
