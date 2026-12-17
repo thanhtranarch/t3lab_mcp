@@ -200,7 +200,7 @@ namespace T3LabRevit.Core
 #else
             DarkTheme = false;
 #endif
-            if (_themeWritten != DarkTheme)   // MCP Settings and the Agent Bar follow it (theme auto)
+            if (_themeWritten != DarkTheme)   // MCP Connection and the Agent Bar follow it (theme auto)
             {
                 T3Style.WriteHostTheme(Log.DataDir, DarkTheme);
                 _themeWritten = DarkTheme;

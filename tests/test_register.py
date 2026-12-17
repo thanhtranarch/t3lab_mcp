@@ -71,7 +71,7 @@ def main():
 
 
 # --------------------------------------------------------------------------- shared by the five T3Lab MCP repos (same text)
-# Connect as the MCP Settings window uses it: --check --json, verify after write, stale entries, the user's own args kept,
+# Connect as the MCP Connection window uses it: --check --json, verify after write, stale entries, the user's own args kept,
 # Codex written once and in place whatever the header looks like, JSONC, Claude Desktop running, one client failing alone.
 
 def shared_tests():

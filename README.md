@@ -21,7 +21,7 @@ AI app ──stdio MCP──> bridge.py (%APPDATA%\T3LabRevit) ──TCP 127.0.0
 | Units | mm, m², m³, degrees; elements by integer id |
 | Tools | 70 (68 in Revit, 2 in the bridge) |
 
-Part of the T3Lab MCP family. All five share one bridge design, MCP Settings, the T3Lab Agent Bar and version 1.1.0:
+Part of the T3Lab MCP family. All five share one bridge design, MCP Connection, the T3Lab Agent Bar and version 1.1.0:
 
 | App | Repository | How it reaches the app |
 |---|---|---|
@@ -99,11 +99,11 @@ The installer adds the server `t3lab-revit-mcp` to every AI app it finds on this
 
 To connect again, check or remove later:
 
-- **MCP Settings › Connect** (see [MCP Settings](#mcp-settings))
+- **MCP Connection › Connect** (see [MCP Connection](#mcp-connection))
 - **Add-Ins › T3Lab MCP › Connect AI** in Revit (runs `install.ps1 -ConnectOnly`, or `-Check`)
 - `python -I "%APPDATA%\T3LabRevit\bridge.py" connect [--check [--json]] [--remove] [--clients=a,b] [--dry-run] [--force]`
 
-Any other MCP client: add this entry to its MCP config (**MCP Settings › Connect › Copy** gives it with the real paths of this PC):
+Any other MCP client: add this entry to its MCP config (**MCP Connection › Connect › Copy config** gives it with the real paths of this PC):
 
 ```json
 {
@@ -127,22 +127,22 @@ order, icons (T3 Space Line of t3lab-revit-api, light / dark with the Revit 2024
 | **Start / Stop** | Starts or stops the MCP server (stopped stays stopped at the next Revit start, until you press Start) |
 | **Agent Cursors** | Shows or hides the AI activity bar (starts the server if it is stopped) |
 | **Connect AI** | Adds Revit to every AI app on this PC, or only checks (runs `install.ps1 -ConnectOnly` / `-Check`) |
-| **Status** · **Settings** · **Reload** | Port, tools, calls, queue, Agent Cursors, log · [MCP Settings](#mcp-settings) · loads `T3LabRevit.Core.dll` again after an update, without restarting Revit |
+| **Status** · **MCP Connection** · **Reload** | Port, tools, calls, queue, Agent Cursors, log · [MCP Connection](#mcp-connection) · loads `T3LabRevit.Core.dll` again after an update, without restarting Revit |
 
-## MCP Settings
+## MCP Connection
 
-A small window, the same file in all five T3Lab MCPs (`bridge/t3lab_mcp_settings.py`): a short version of MCP Control in T3Lab Lite. Open it from the **Settings** button (Add-Ins › T3Lab MCP), the **Settings** button of the T3Lab Agent Bar, or `python -I "%APPDATA%\T3LabRevit\bridge.py" settings`.
+A small window, the same file in all five T3Lab MCPs (`bridge/t3lab_mcp_settings.py`): a short version of MCP Control in T3Lab Lite. Open it from the **MCP Connection** button (Add-Ins › T3Lab MCP; called Settings before), the **MCP Connection** button of the T3Lab Agent Bar, or `python -I "%APPDATA%\T3LabRevit\bridge.py" settings`.
 
 | Tab | What it does |
 |---|---|
-| **Connect** | One row per AI app found on this PC (Claude Desktop + Claude Code are one *Claude* row) with its state: *Connected* (read back from its file), *Update* (old bridge path, missing Python or no `-I`), *Connect*, *Retry* with the reason. *Connect all* · *Remove all* · *Check again* run `register_mcp.py` and read every file again; your own args, env and other servers are kept, each file is backed up first (newest 3 kept). *Copy config*: the `mcpServers` JSON for other AI apps |
+| **Connect** | One row per AI app found on this PC (Claude Desktop + Claude Code are one *Claude* row) with its state: *Connected* (read back from its file), *Update* (old bridge path, missing Python or no `-I`), *Connect*, *Retry* with the reason. *Connect all* · *Remove all* · *Check again* run `register_mcp.py` and read every file again; your own args, env and other servers are kept, each file is backed up first (newest 3 kept). *Details*: each app's config file(s), its state and what the last run wrote there. *Copy config* (*Show* to read it): the `mcpServers` JSON for other AI apps |
 | **Settings** | What AI apps may do: *Read only* / *Change* / *Everything* (= `--tier` read · trusted · experimental) · blocked tools (`--deny`) · longest wait for a turn (`--queue-wait`) · audit log · start the MCP server with Revit (`autostart.off`) |
 
 Saved in `%APPDATA%\T3LabRevit\settings.json`. Every AI app that uses Revit applies it from its next call: no restart. A `--tier` / `--deny` flag or a `T3LABREVIT_*` variable in one AI app's config still wins for that app. No MCP tool can change these settings, only you: the window, or `bridge.py settings set tier=read deny=a,b queue_wait_s=60 audit=off`. The embeddable Python has no tkinter: there the window opens `settings.json` in Notepad instead.
 
 **Theme** (Settings tab; the T3Lab Agent Bar uses it too): *Auto* follows Revit's own theme (Revit 2024 and later: light or dark; earlier Revit: light), and Night while Revit is closed; *Night* or *Paper* picks one (`bridge.py settings set theme=paper`). The colours are T3 Lattice, the design system of T3Lab Harness. On the cursors, orange marks an AI app from outside T3Lab and cyan marks T3Lab Harness; two agents at once never share a colour.
 
-**Windows on ARM**: the add-in is x64, as Revit is: Windows runs both under emulation. The bridge, MCP Settings and the Agent Bar run on an ARM64 Python, and `install.ps1` downloads the ARM64 embeddable Python when no Python 3 is installed.
+**Windows on ARM**: the add-in is x64, as Revit is: Windows runs both under emulation. The bridge, MCP Connection and the Agent Bar run on an ARM64 Python, and `install.ps1` downloads the ARM64 embeddable Python when no Python 3 is installed.
 
 ## Agent Cursors and the T3Lab Agent Bar
 
@@ -168,7 +168,7 @@ Turn it on with **Add-Ins › T3Lab MCP › Agent Cursors** (or `B cursors on`).
 - **Select:** selects (and zooms to) every element an AI app created or changed in this model. Changes come from Revit's
   `DocumentChanged` event, so they are right even when a tool returns no ids.
 
-**T3Lab Agent Bar** (`python -I "%APPDATA%\T3LabRevit\bridge.py" bar`) is one window for all five T3Lab MCPs on this PC: every step and every file of every AI app, scrollable, filtered by app, with **Settings** and Pause / Resume. It reads `%APPDATA%\T3Lab*\activity.jsonl` (tool names, file names and times; never argument values). Shared design: [`docs/agent-cursors-ui.md`](docs/agent-cursors-ui.md).
+**T3Lab Agent Bar** (`python -I "%APPDATA%\T3LabRevit\bridge.py" bar`) is one window for all five T3Lab MCPs on this PC: every step and every file of every AI app, scrollable, filtered by app, with **MCP Connection** and Pause / Resume. It reads `%APPDATA%\T3Lab*\activity.jsonl` (tool names, file names and times; never argument values). Shared design: [`docs/agent-cursors-ui.md`](docs/agent-cursors-ui.md).
 
 ## Tools
 
@@ -254,7 +254,7 @@ Everything you can do in Revit also works from a shell (`B` = `python -I "%APPDA
 | Agent Cursors | Agent Cursors | `B cursors status\|on\|pause` | `agent_cursors` (status · on · pause) |
 | Turn Agent Cursors off · Resume | buttons on the bar / ribbon | — (you only) | — (you only) |
 | Connect AI apps | Connect AI | `B connect [--check [--json]] [--remove]` | — |
-| MCP Settings | Settings | `B settings` (window) · `B settings show` · `B settings set tier=read ...` | — (you only) |
+| MCP Connection | MCP Connection | `B settings` (window) · `B settings show` · `B settings set tier=read ...` | — (you only) |
 | Status | Status | `B status` | `get_revit_context` |
 | Reload the core | Reload | `B reload` | `reload_addin` |
 | Any tool | — | `B call <tool> --param=value` | the tool itself |
@@ -326,7 +326,7 @@ Revit API calls together.
 - The add-in listens on `127.0.0.1` only and needs a token (wire protocol 1): at start the add-in writes a random token to `%APPDATA%\T3LabRevit\auth_token`, and every request must carry `"auth"`. Without it `health` gives only a short answer (`authorized: false`) and every other method is refused (`-32001`, `unauthorized`). The bridge and T3Lab Harness read this file themselves. Details: [docs/review-before-apply.md](docs/review-before-apply.md#wire-protocol-1-auth-token).
 - Every change is one Undo step in Revit; Revit warnings are dismissed and reported, errors roll back.
 - **Pause** refuses every tool that changes the model or writes files; read tools still run. Only you resume.
-- The tier decides what an AI app may do (MCP Settings); `send_code_to_revit` needs `experimental`.
+- The tier decides what an AI app may do (MCP Connection); `send_code_to_revit` needs `experimental`.
 
 - `send_code_to_revit` runs in one transaction by default and rolls back on an error. A static check refuses code that
   opens its own transaction, reaches the network or builds code at run time, and a delete needs `risk=destructive`.
@@ -374,7 +374,7 @@ Windows runner**, then publishes `T3LabRevitMCP.zip` on every merge to `main`. N
 | The AI app does not list the server | Quit the AI app fully and open it again (Claude Desktop: tray icon › Quit). `bridge.py connect --check` shows which apps are connected |
 | `revit_busy` | Another AI app is using Revit (see `running`), or Revit shows a dialog or is in edit mode. Nothing ran; the AI app tries again after `retry_after_s` |
 | `paused_by_user` | You paused AI changes: **Resume** on the Agent Cursors bar |
-| `tier_denied` / `tool_denied` | The tool is above the tier or blocked: **MCP Settings › Settings**, or the flags in that AI app's config |
+| `tier_denied` / `tool_denied` | The tool is above the tier or blocked: **MCP Connection › Settings**, or the flags in that AI app's config |
 | `unauthorized` | The bridge could not read the add-in's token (`%APPDATA%\T3LabRevit\auth_token`). Stop / Start on the Add-Ins tab, or restart Revit, so the add-in writes it again. Nothing ran |
 | No T3Lab MCP panel on the Add-Ins tab | Revit 2026+: choose **Always Load** when Revit starts. Check `%APPDATA%\Autodesk\Revit\Addins\<year>\T3LabRevit.addin` |
 | *Revit did not respond within 60s* | Revit shows a dialog or is in edit mode (sketch, in-place): close it and try again. Nothing ran |
@@ -390,7 +390,7 @@ Report problems in Issues with the log file.
 
 | Version | Changes |
 |---|---|
-| 1.1.0 | Default tier `trusted`: `send_code_to_revit` now needs tier `experimental` (a tier already saved in MCP Settings is kept). Review before apply (`dry_run` / `preview_token`) on the write tools. Release workflow: a push to `main` no longer replaces the files of a version that is already published (run the workflow by hand for that). |
+| 1.1.0 | Default tier `trusted`: `send_code_to_revit` now needs tier `experimental` (a tier already saved in MCP Connection is kept). Review before apply (`dry_run` / `preview_token`) on the write tools. Release workflow: a push to `main` no longer replaces the files of a version that is already published (run the workflow by hand for that). |
 | 1.0.0 | First release, version 1.0.0 for every T3Lab MCP (Revit, CAD, SketchUp, Archicad, Tekla); earlier history folded in. Revit 2022–2027 add-in (**T3Lab MCP** panel on the Add-Ins tab), several models at once (also opened in the background), fair queue for several AI apps (`revit_busy`), Agent Cursors (RECENT 30 steps + FILES, scrolling), stdio bridge + CLI, `activity.jsonl` + T3Lab Agent Bar, MCP Settings. |
 
 ## License

@@ -158,7 +158,7 @@ namespace T3LabRevit.Core
         /// <summary>A FILES row's right side: "3 calls · 12 s".</summary>
         public static string FileMeta(int calls, DateTime when) => $"{calls} calls · {AgoShort(when)}";
 
-        /// <summary>The add-in writes the app's theme here (dark / light) for MCP Settings and the Agent Bar, whose theme Auto
+        /// <summary>The add-in writes the app's theme here (dark / light) for MCP Connection and the Agent Bar, whose theme Auto
         /// follows it; it removes the file when the app closes (no app: they draw Night).</summary>
         public static void WriteHostTheme(string dataDir, bool? dark)
         {

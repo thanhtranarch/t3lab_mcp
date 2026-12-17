@@ -50,7 +50,7 @@ $env:PYTHONPATH = ""      # pyRevit sets a machine-wide PYTHONPATH that breaks o
 
 $Repo = "thanhtranarch/t3lab_revitmcp"
 $ReleaseZip = "https://github.com/$Repo/releases/latest/download/T3LabRevitMCP.zip"
-# Windows on ARM: the native ARM64 embeddable Python for the bridge, MCP Settings and the Agent Bar (the add-in itself is x64,
+# Windows on ARM: the native ARM64 embeddable Python for the bridge, MCP Connection and the Agent Bar (the add-in itself is x64,
 # as Revit is). The registry names the machine's own CPU even when this PowerShell runs as x64 under emulation.
 function Get-NativeArch {
     try {
@@ -394,7 +394,7 @@ $hostJson = Join-Path $pkg "bridge\t3lab-host.json"   # host descriptor: T3Lab H
 if (Test-Path $hostJson) { Copy-Item $hostJson (Join-Path $Data "t3lab-host.json") -Force }
 $bar = Join-Path $pkg "bridge\t3lab_agent_bar.py"   # T3Lab Agent Bar: bridge.py bar
 if (Test-Path $bar) { Copy-Item $bar (Join-Path $Data "t3lab_agent_bar.py") -Force }
-$settings = Join-Path $pkg "bridge\t3lab_mcp_settings.py"   # MCP Settings: bridge.py settings, ribbon Settings
+$settings = Join-Path $pkg "bridge\t3lab_mcp_settings.py"   # MCP Connection: bridge.py settings, ribbon MCP Connection
 if (Test-Path $settings) { Copy-Item $settings (Join-Path $Data "t3lab_mcp_settings.py") -Force }
 Copy-Item (Join-Path $pkg "scripts\register_mcp.py") (Join-Path $Data "register_mcp.py") -Force
 foreach ($doc in "install.ps1", "Install.cmd", "README.md", "INSTALL_FOR_AI.md") {

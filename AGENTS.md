@@ -31,7 +31,7 @@ Rules:
   engine). Use `c.ActiveView` (null outside the active model) and `c.RequireUi(...)` / `c.SelectedIds()` for a branch that needs
   the UI, never `c.UiDoc` in an Any tool: `python -I scripts/check_tool_scopes.py` (CI) proves it.
 - The bridge is also a command line (`bridge.py help`: status, tools, help, call, cursors, bar, reload, connect, settings, verify); every
-  ribbon action has one. A new action gets a CLI command and, unless it is the user's (Agent Cursors off / Resume, MCP Settings), an MCP tool.
+  ribbon action has one. A new action gets a CLI command and, unless it is the user's (Agent Cursors off / Resume, MCP Connection), an MCP tool.
 - Error results an agent acts on are JSON `{error_code, message, retryable, nothing_ran, hint}` (add-in: `revit_busy`,
   `paused_by_user`, `needs_active_document`, `stale_preview` (with `reason`), `dry_run_unsupported`; bridge: `tier_denied`,
   `tool_denied`, `revit_not_running`, `timeout`, `bridge_error`, `unauthorized`). Keep the codes stable.

@@ -178,8 +178,8 @@ namespace T3LabRevit.Loader
     }
 
     /// <summary>
-    /// MCP Settings (ribbon): %APPDATA%\T3LabRevit\t3lab_mcp_settings.py in its own window (pythonw: no console behind it).
-    /// Same window as T3Lab CAD MCP's Settings button and the Agent Bar's; bridge.py settings on the command line.
+    /// MCP Connection (ribbon; called Settings before): %APPDATA%\T3LabRevit\t3lab_mcp_settings.py in its own window (pythonw:
+    /// no console behind it). Same window as T3Lab CAD MCP's MCP Connection button and the Agent Bar's; bridge.py settings on the command line.
     /// </summary>
     [Transaction(TransactionMode.Manual)]
     public sealed class SettingsCommand : IExternalCommand
@@ -189,13 +189,13 @@ namespace T3LabRevit.Loader
             string script = Path.Combine(Settings.DataDir, "t3lab_mcp_settings.py");
             if (!File.Exists(script))
             {
-                CoreHost.Show("T3Lab MCP Settings", "The settings window is missing: " + script + "\nRun the one-line install from the README again.");
+                CoreHost.Show("T3Lab MCP Connection", "The MCP Connection window is missing: " + script + "\nRun the one-line install from the README again.");
                 return Result.Succeeded;
             }
             string python = Python.Find();
             if (python == null)
             {
-                CoreHost.Show("T3Lab MCP Settings", "No Python 3 found. Run the one-line install from the README again: it sets one up.");
+                CoreHost.Show("T3Lab MCP Connection", "No Python 3 found. Run the one-line install from the README again: it sets one up.");
                 return Result.Succeeded;
             }
             string windowed = Path.Combine(Path.GetDirectoryName(python) ?? "", "pythonw.exe");
@@ -206,7 +206,7 @@ namespace T3LabRevit.Loader
                     UseShellExecute = false, CreateNoWindow = true,
                 });
             }
-            catch (Exception ex) { CoreHost.Show("T3Lab MCP Settings", "Could not open MCP Settings: " + ex.Message); }
+            catch (Exception ex) { CoreHost.Show("T3Lab MCP Connection", "Could not open MCP Connection: " + ex.Message); }
             return Result.Succeeded;
         }
     }
