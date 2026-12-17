@@ -1,4 +1,4 @@
-"""Rasterize the AI app logos and the T3Lab wordmark for MCP Settings (Tk draws PNG, not SVG) into t3lab_mcp_settings.py.
+"""Rasterize the AI app logos and the T3Lab wordmark for MCP Connection (Tk draws PNG, not SVG) into t3lab_mcp_settings.py.
 
     python gen_settings_logos.py --icons <simple-icons icons folder> [--icons-old <older simple-icons icons folder>]
                                  --brand <t3lab-designsystem/brand> [--settings bridge/t3lab_mcp_settings.py]

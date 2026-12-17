@@ -25,7 +25,7 @@ AI app ──stdio MCP──> bridge.py (%APPDATA%\T3LabArchicad) ──HTTP 127
 | Units | mm (Archicad's API uses metres: the bridge converts); elements by GUID |
 | Tools | 27, all in the bridge |
 
-Part of the T3Lab MCP family. All five share one bridge design, MCP Settings, the T3Lab Agent Bar and version 1.1.0:
+Part of the T3Lab MCP family. All five share one bridge design, MCP Connection, the T3Lab Agent Bar and version 1.1.0:
 
 | App | Repository | How it reaches the app |
 |---|---|---|
@@ -87,10 +87,10 @@ The installer adds the server `t3lab-archicad-mcp` to every AI app it finds on t
 
 To connect again, check or remove later:
 
-- **MCP Settings › Connect** (see [MCP Settings](#mcp-settings))
+- **MCP Connection › Connect** (see [MCP Connection](#mcp-connection))
 - `python -I "%APPDATA%\T3LabArchicad\bridge.py" connect [--check [--json]] [--remove] [--clients=a,b] [--dry-run] [--force]`
 
-Any other MCP client: add this entry to its MCP config (**MCP Settings › Connect › Copy** gives it with the real paths of this PC):
+Any other MCP client: add this entry to its MCP config (**MCP Connection › Connect › Copy config** gives it with the real paths of this PC):
 
 ```json
 {
@@ -105,7 +105,7 @@ Any other MCP client: add this entry to its MCP config (**MCP Settings › Conne
 
 ## In Archicad
 
-Nothing runs inside Archicad: the bridge talks to Archicad's own JSON API. So Pause / Resume, Agent Cursors and MCP Settings
+Nothing runs inside Archicad: the bridge talks to Archicad's own JSON API. So Pause / Resume, Agent Cursors and MCP Connection
 live on the **T3Lab Agent Bar** (`python -I "%APPDATA%\T3LabArchicad\bridge.py" bar`).
 
 - **One Archicad slot for every bridge on this PC:** one lock file (`%APPDATA%\T3LabArchicad\slot.lock`). A call that cannot
@@ -113,20 +113,20 @@ live on the **T3Lab Agent Bar** (`python -I "%APPDATA%\T3LabArchicad\bridge.py" 
 - **Pause:** while paused (`%APPDATA%\T3LabArchicad\paused`), write tools return `paused_by_user`; read tools still run.
 - Several Archicads at once: `list_archicad_instances` / `switch_archicad_instance` (one JSON API port each).
 
-## MCP Settings
+## MCP Connection
 
-A small window, the same file in all five T3Lab MCPs (`bridge/t3lab_mcp_settings.py`): a short version of MCP Control in T3Lab Lite. Open it from the **Settings** button of the T3Lab Agent Bar (`bridge.py bar`), or `python -I "%APPDATA%\T3LabArchicad\bridge.py" settings`.
+A small window, the same file in all five T3Lab MCPs (`bridge/t3lab_mcp_settings.py`): a short version of MCP Control in T3Lab Lite. Open it from the **MCP Connection** button of the T3Lab Agent Bar (`bridge.py bar`), or `python -I "%APPDATA%\T3LabArchicad\bridge.py" settings`.
 
 | Tab | What it does |
 |---|---|
-| **Connect** | One row per AI app found on this PC (Claude Desktop + Claude Code are one *Claude* row) with its state: *Connected* (read back from its file), *Update* (old bridge path, missing Python or no `-I`), *Connect*, *Retry* with the reason. *Connect all* · *Remove all* · *Check again* run `register_mcp.py` and read every file again; your own args, env and other servers are kept, each file is backed up first (newest 3 kept). *Copy config*: the `mcpServers` JSON for other AI apps |
+| **Connect** | One row per AI app found on this PC (Claude Desktop + Claude Code are one *Claude* row) with its state: *Connected* (read back from its file), *Update* (old bridge path, missing Python or no `-I`), *Connect*, *Retry* with the reason. *Connect all* · *Remove all* · *Check again* run `register_mcp.py` and read every file again; your own args, env and other servers are kept, each file is backed up first (newest 3 kept). *Details*: each app's config file(s), its state and what the last run wrote there. *Copy config* (*Show* to read it): the `mcpServers` JSON for other AI apps |
 | **Settings** | What AI apps may do: *Read only* / *Change* / *Everything* (= `--tier` read · trusted · experimental) · blocked tools (`--deny`) · longest wait for a turn (`--queue-wait`) · audit log · pause AI changes in Archicad (the `paused` file) |
 
 Saved in `%APPDATA%\T3LabArchicad\settings.json`. Every AI app that uses Archicad applies it from its next call: no restart. A `--tier` / `--deny` flag or a `T3LABARCHICAD_*` variable in one AI app's config still wins for that app. No MCP tool can change these settings, only you: the window, or `bridge.py settings set tier=read deny=a,b queue_wait_s=60 audit=off`. The embeddable Python has no tkinter: there the window opens `settings.json` in Notepad instead.
 
 **Theme** (Settings tab; the T3Lab Agent Bar uses it too): *Auto* follows the app's theme when its add-in reports one; Archicad has no T3Lab add-in, so Auto draws Night; *Night* or *Paper* picks one (`bridge.py settings set theme=paper`). The colours are T3 Lattice, the design system of T3Lab Harness. On the cursors, orange marks an AI app from outside T3Lab and cyan marks T3Lab Harness; two agents at once never share a colour.
 
-**Windows on ARM**: nothing of T3Lab runs inside Archicad; the bridge, MCP Settings and the Agent Bar run on the Python 3 you install, ARM64 included.
+**Windows on ARM**: nothing of T3Lab runs inside Archicad; the bridge, MCP Connection and the Agent Bar run on the Python 3 you install, ARM64 included.
 
 ## Agent Cursors and the T3Lab Agent Bar
 
@@ -134,7 +134,7 @@ Archicad has no bar of its own: **Agent Cursors for Archicad is the T3Lab Agent 
 `agent_cursors` tool). It shows each AI app's goal and tasks (`t3lab_narrate`), every step and every file it touched
 (publish folders, hotlinks…), and has **Pause / Resume** for Archicad.
 
-**T3Lab Agent Bar** (`python -I "%APPDATA%\T3LabArchicad\bridge.py" bar`) is one window for all five T3Lab MCPs on this PC: every step and every file of every AI app, scrollable, filtered by app, with **Settings** and Pause / Resume. It reads `%APPDATA%\T3Lab*\activity.jsonl` (tool names, file names and times; never argument values). Shared design: [`docs/agent-cursors-ui.md`](docs/agent-cursors-ui.md).
+**T3Lab Agent Bar** (`python -I "%APPDATA%\T3LabArchicad\bridge.py" bar`) is one window for all five T3Lab MCPs on this PC: every step and every file of every AI app, scrollable, filtered by app, with **MCP Connection** and Pause / Resume. It reads `%APPDATA%\T3Lab*\activity.jsonl` (tool names, file names and times; never argument values). Shared design: [`docs/agent-cursors-ui.md`](docs/agent-cursors-ui.md).
 
 ## Tools
 
@@ -187,8 +187,8 @@ Everything you can do in Archicad also works from a shell (`B` = `python -I "%AP
 | Start / stop the server | — (nothing runs in Archicad; the JSON API is Archicad's own) | `B status` says whether Archicad answers | — |
 | Agent Cursors (the Agent Bar) | `B bar` | `B cursors status\|on\|pause` | `agent_cursors` (status · on · pause) |
 | Resume | Resume on the Agent Bar | — (you only) | — (you only) |
-| Connect AI apps | Settings › Connect | `B connect [--check [--json]] [--remove]` | — |
-| MCP Settings | Settings | `B settings` (window) · `B settings show` · `B settings set tier=read ...` | — (you only) |
+| Connect AI apps | MCP Connection › Connect | `B connect [--check [--json]] [--remove]` | — |
+| MCP Connection | MCP Connection | `B settings` (window) · `B settings show` · `B settings set tier=read ...` | — (you only) |
 | Status | — | `B status` | `get_status` |
 | Any tool | — | `B call <tool> --param=value` | the tool itself |
 | Check exported files | — | `B verify <file\|folder> --expect=N` | — |
@@ -244,7 +244,7 @@ Every T3Lab MCP can run on the same PC, and T3Lab (pyRevit) too. Nothing is shar
 - The bridge only talks to Archicad's JSON API on `127.0.0.1`.
 - Every change is one Undo step in Archicad (as Archicad records it).
 - **Pause** refuses every tool that changes the model or writes files; read tools still run. Only you resume.
-- The tier decides what an AI app may do (MCP Settings); `archicad_command` needs `experimental`.
+- The tier decides what an AI app may do (MCP Connection); `archicad_command` needs `experimental`.
 
 - `archicad_command` runs any JSON API or Tapir command: it needs the tier `experimental`.
 - `publish_set` writes files where the publisher set says.
@@ -273,8 +273,8 @@ CI: `.github/workflows/ci.yml`. Notes for agents changing the code: [`AGENTS.md`
 | The AI app says Archicad is not reachable | Open Archicad 25+ with a project. `bridge.py status` lists the Archicads on 19723–19743 |
 | The AI app does not list the server | Quit the AI app fully and open it again (Claude Desktop: tray icon › Quit). `bridge.py connect --check` shows which apps are connected |
 | `archicad_busy` | Another AI app is using Archicad (see `running`) or holds the slot. Nothing ran; the AI app tries again after `retry_after_s` |
-| `paused_by_user` | You paused AI changes: **Resume** on the T3Lab Agent Bar (or MCP Settings › Settings) |
-| `tier_denied` / `tool_denied` | The tool is above the tier or blocked: **MCP Settings › Settings**, or the flags in that AI app's config |
+| `paused_by_user` | You paused AI changes: **Resume** on the T3Lab Agent Bar (or MCP Connection › Settings) |
+| `tier_denied` / `tool_denied` | The tool is above the tier or blocked: **MCP Connection › Settings**, or the flags in that AI app's config |
 | `tapir_missing` | Install the Tapir add-on (link in the message), restart Archicad. The other tools work without it |
 | Logs | The bridge writes to the AI app's MCP log (stderr); calls go to `%APPDATA%\T3LabArchicad\audit\` |
 
@@ -287,7 +287,7 @@ parameters follow the Tapir documentation and can differ between Tapir versions:
 
 | Version | Changes |
 |---|---|
-| 1.1.0 | Default tier `trusted`: `archicad_command` now needs tier `experimental` (a tier already saved in MCP Settings is kept). Review before apply through Tapir ExecuteCommands (`dry_run` / `preview_token`). Release workflow: a push to `main` no longer replaces the files of a version that is already published (run the workflow by hand for that). |
+| 1.1.0 | Default tier `trusted`: `archicad_command` now needs tier `experimental` (a tier already saved in MCP Connection is kept). Review before apply through Tapir ExecuteCommands (`dry_run` / `preview_token`). Release workflow: a push to `main` no longer replaces the files of a version that is already published (run the workflow by hand for that). |
 | 1.0.0 | First release, version 1.0.0 for every T3Lab MCP (Revit, CAD, SketchUp, Archicad, Tekla): 27 tools on the JSON API + Tapir, one shared Archicad slot (`archicad_busy`), Pause on the T3Lab Agent Bar, MCP Settings. |
 
 ## License

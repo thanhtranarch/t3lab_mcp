@@ -1,4 +1,4 @@
-"""MCP Settings (bridge/t3lab_mcp_settings.py + bridge.py settings), no host app needed. Same file in every T3Lab MCP repo.
+"""MCP Connection, called MCP Settings before (bridge/t3lab_mcp_settings.py + bridge.py settings), no host app needed. Same file in every T3Lab MCP repo.
 
 1. settings set / show: saved in <data folder>/settings.json, wrong values refused (exit 2, nothing saved).
 2. A running bridge applies saved settings from its next call: tier=read hides and refuses changes (tier_denied before the
@@ -8,7 +8,8 @@
 5. Theme (T3 Lattice): auto follows <data folder>/host_theme, else Night; night / paper by hand; the Agent Bar reads the same,
    gives external AI apps orange and T3Lab Harness cyan, and never one colour to two agents.
 6. Connect rows without the window: Claude Desktop + Code are one row (Connected only when both are set; a partial failure names
-   the file); a row is Connected only after its file is read again; Update keeps the user's args; the footer line.
+   the file); a row is Connected only after its file is read again; Update keeps the user's args; the footer line; the window
+   title; Details (each app's state, config file and last run).
 7. settings.json keeps keys this version does not know; inf / nan waits are refused.
 Temporary APPDATA and unused ports: the real settings are not touched.
 """
@@ -212,6 +213,15 @@ def main():
           s.summary(views, ran=True))
     check("footer: all connected", s.summary({"a": dict(state="connected"), "b": dict(state="connected")}) == "All 2 apps connected")
     check("footer: nothing found", "Copy config" in s.summary({"a": dict(state="missing")}))
+    check("window title: MCP Connection (the add-in's button has the same name)", s.TITLE == "MCP Connection")
+    recs = {"cursor": {"client": "cursor", "label": "Cursor", "status": "stale", "path": "/h/.cursor/mcp.json",
+                       "reason": "Points to an old bridge path", "files": [{"path": "/h/.cursor/mcp.json", "status": "stale"}]},
+            "codex": {"client": "codex", "label": "Codex (ChatGPT)", "status": "not_found", "path": "/h/.codex/config.toml"}}
+    text = s.details_text(recs, {"cursor": {"client": "cursor", "status": "registered", "detail": ""}})
+    check("Details: state, config file and last run of each app found; an app not on this PC left out",
+          "OLD  Cursor" in text and "old bridge path" in text and "/h/.cursor/mcp.json" in text and "last run: registered" in text
+          and "Codex" not in text, text)
+    check("Details: nothing found says so", s.details_text({}) == "No AI app found on this PC")
     check("the Python search finds this one, register_mcp.py is found", s.register_script(host) and
           os.path.normcase(s._console(sys.executable)) in [os.path.normcase(p) for p in s.find_pythons(host)])
     check("the tier lines read as sentences", all(s.tier_line(host, t)[:1].isupper() for t in s.TIERS))
