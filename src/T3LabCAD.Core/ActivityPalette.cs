@@ -73,10 +73,12 @@ namespace T3LabCAD.Core
     }
 
     /// <summary>
-    /// The content of the bar, laid out like T3Lab Revit MCP's bar (same order, words and T3Style colours; COLORTHEME picks
-    /// light or dark): a header (how many agents, their state), then per agent a card with its pointer, name, status, counts,
-    /// goal, plan with progress and the band of what runs now; RECENT, one line per step (agent chip, time); then Show on
-    /// drawing / Follow and Pause / Select / Replay / Clear. One owner-drawn canvas (scrolls when taller) + controls.
+    /// The content of the bar, laid out like T3Lab Revit MCP's bar (docs/agent-cursors-ui.md §8: same order, words and T3Style
+    /// colours; COLORTHEME picks light or dark): the T3Lab wordmark and "Agent Cursors" (how many agents and their state at the
+    /// right), then per agent a solid card with its dart, name, status, goal, Step n of N with the counts and a thin progress
+    /// line, the plan and the line of what runs now; Recent, one row per step (mark, action dot, agent, time); Files; then the
+    /// Show on drawing / Follow switches and the grey Pause / Select / Replay / Clear pills. No borders, no rules. One
+    /// owner-drawn canvas (scrolls when taller) + controls. The palette's own title bar keeps AutoCAD's close button.
     /// </summary>
     internal sealed class ActivityView : UserControl
     {
@@ -123,7 +125,7 @@ namespace T3LabCAD.Core
             protected override void OnLayout(LayoutEventArgs e)
             {
                 base.OnLayout(e);
-                int pad = S(8), gap = S(4), width = ClientSize.Width - 2 * pad;
+                int pad = S(12), gap = S(6), width = ClientSize.Width - 2 * pad;
                 if (width <= 0) return;
                 int x = pad, y = S(6), line = 0;
                 var buttons = new List<Button>();
@@ -145,11 +147,11 @@ namespace T3LabCAD.Core
 
                 if (buttons.Count > 0)
                 {
-                    int widest = buttons.Max(b => TextRenderer.MeasureText(b.Text, b.Font).Width) + S(14);
+                    int widest = buttons.Max(b => TextRenderer.MeasureText(b.Text, b.Font).Width) + S(24);
                     // the most equal columns in which every label shows whole: 4, else 2, else 1 (a very narrow bar)
                     int cols = buttons.Count;
                     while (cols > 1 && cols * widest + (cols - 1) * gap > width) cols = cols > 2 ? 2 : 1;
-                    int w = (width - (cols - 1) * gap) / cols, h = TextRenderer.MeasureText("Ag", Font).Height + S(6);
+                    int w = (width - (cols - 1) * gap) / cols, h = TextRenderer.MeasureText("Ag", Font).Height + S(8);
                     for (int i = 0; i < buttons.Count; i++)
                     {
                         int col = i % cols, row = i / cols;
@@ -165,6 +167,60 @@ namespace T3LabCAD.Core
             }
         }
 
+        /// <summary>Show on drawing / Follow: a 26 × 14 track (cyan when on, T3 Lattice data-1) with a white knob, then the text.</summary>
+        sealed class Switch : CheckBox
+        {
+            public Color On = Color.FromArgb(0x3F, 0xD0, 0xE8), Off = Color.FromArgb(0x2E, 0x2E, 0x33);
+
+            public Switch()
+            {
+                SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+                Cursor = Cursors.Hand;
+            }
+
+            float K => DeviceDpi / 96f;
+
+            public override Size GetPreferredSize(Size proposed) =>
+                new Size((int)Math.Ceiling(33 * K) + TextRenderer.MeasureText(Text, Font).Width, Math.Max((int)Math.Ceiling(18 * K), Font.Height + 2));
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                Graphics g = e.Graphics;
+                g.Clear(Parent?.BackColor ?? BackColor);
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                float k = K, tw = 26 * k, th = 14 * k, ty = (Height - th) / 2f;
+                using (var track = new SolidBrush(Enabled ? (Checked ? On : Off) : Color.FromArgb(110, Checked ? On : Off)))
+                    Round(g, track, new RectangleF(0, ty, tw, th), th / 2);
+                float d = 10 * k, kx = Checked ? tw - d - 2 * k : 2 * k;
+                g.FillEllipse(Brushes.White, kx, ty + 2 * k, d, d);
+                TextRenderer.DrawText(g, Text, Font, new Rectangle((int)(tw + 7 * k), 0, Width, Height),
+                    Enabled ? ForeColor : Color.FromArgb(115, ForeColor), TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+            }
+        }
+
+        /// <summary>A grey pill (Pause, Select n, Replay, Clear): no border, the bar's Raised colour; dimmed when disabled.</summary>
+        sealed class Pill : Button
+        {
+            public Pill()
+            {
+                SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+                FlatStyle = FlatStyle.Flat;
+                FlatAppearance.BorderSize = 0;
+                Cursor = Cursors.Hand;
+            }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                Graphics g = e.Graphics;
+                g.Clear(Parent?.BackColor ?? Color.Black);
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                using (var b = new SolidBrush(Enabled ? BackColor : Color.FromArgb(120, BackColor)))
+                    Round(g, b, new RectangleF(0, 0, Width - 1, Height - 1), (Height - 1) / 2f);
+                TextRenderer.DrawText(g, Text, Font, ClientRectangle, Enabled ? ForeColor : Color.FromArgb(115, ForeColor),
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+            }
+        }
+
         readonly Canvas _canvas = new Canvas { Dock = DockStyle.Fill };
         readonly Footer _buttons = new Footer { Dock = DockStyle.Bottom };
         readonly Button _pause, _select, _replay, _clear;
@@ -177,6 +233,7 @@ namespace T3LabCAD.Core
         int _feedShift;       // new steps on top since the last paint: the rows the person scrolled to stay in view
         bool _updating;
         T3Style.Palette _p = T3Style.Dark;
+        bool _dark = true;
 
         readonly Font _font = new Font("Segoe UI", 9f), _bold = new Font("Segoe UI", 9f, FontStyle.Bold), _small = new Font("Segoe UI", 8f),
             _italic = new Font("Segoe UI", 8f, FontStyle.Italic);
@@ -200,8 +257,11 @@ namespace T3LabCAD.Core
             return p;
         }
 
-        /// <summary>The action's colour (T3Style, the same in T3Lab Revit MCP).</summary>
-        public static Color ActionColor(ActionKind kind) => C(T3Style.Action(kind.ToString()));
+        /// <summary>The action's colour on this bar (T3Style, night values on the dark bar; the same in T3Lab Revit MCP).</summary>
+        Color ActionColor(ActionKind kind) => C(T3Style.OnCanvas(T3Style.Action(kind.ToString()), _dark));
+
+        /// <summary>An agent's colour on this bar (night values on the dark bar).</summary>
+        Color Role(Color c) => C(T3Style.OnCanvas(0xFF000000u | ((uint)c.R << 16) | ((uint)c.G << 8) | c.B, _dark));
 
         public ActivityView()
         {
@@ -220,7 +280,11 @@ namespace T3LabCAD.Core
                 try
                 {
                     // the seconds count, "in line" -> "waiting for AutoCAD", thinking -> idle: a fresh snapshot (main thread)
-                    if (_model.Agents.Any(a => a.Working || a.State == AgentCursors.AgentState.Thinking)) SetView(AgentCursors.Snapshot());
+                    if (_model.Agents.Any(a => a.Working || a.State == AgentCursors.AgentState.Thinking || a.State == AgentCursors.AgentState.Paused))
+                    {
+                        SetView(AgentCursors.Snapshot());
+                        AgentCursors.SyncOverlay(_model);   // the cursors say the same: "Waiting for AutoCAD 8 s", "Paused by you"
+                    }
                     else if ((_model.Feed.Count > 0 || _model.Files.Count > 0) && DateTime.Now.Second % 5 == 0) _canvas.Invalidate();   // "3 min ago"
                 }
                 catch (Exception ex) { Log.Error("agent cursors bar tick: " + ex.Message); }
@@ -231,7 +295,7 @@ namespace T3LabCAD.Core
 
         Button MakeButton(string text, string tip, EventHandler click)
         {
-            var b = new Button { Text = text, FlatStyle = FlatStyle.Flat, Margin = Padding.Empty, Padding = Padding.Empty, TextAlign = ContentAlignment.MiddleCenter };
+            var b = new Pill { Text = text, Margin = Padding.Empty, Padding = Padding.Empty, TextAlign = ContentAlignment.MiddleCenter };
             _tips.SetToolTip(b, tip);
             b.Click += (s, e) =>
             {
@@ -244,7 +308,7 @@ namespace T3LabCAD.Core
 
         CheckBox MakeCheck(string text, string option, string tip)
         {
-            var c = new CheckBox { Text = text, AutoSize = true, Margin = Padding.Empty };
+            var c = new Switch { Text = text, AutoSize = true, Margin = Padding.Empty };
             _tips.SetToolTip(c, tip);
             c.CheckedChanged += (s, e) => { if (!_updating) AgentCursors.SetOption(option, c.Checked); };
             _buttons.Controls.Add(c);
@@ -259,19 +323,17 @@ namespace T3LabCAD.Core
 
         void ApplyTheme()
         {
-            _p = T3Style.For(Dark());
+            _dark = Dark();
+            _p = T3Style.For(_dark);
             BackColor = _canvas.BackColor = _buttons.BackColor = C(_p.Bg);
             foreach (Control c in _buttons.Controls)
             {
                 c.ForeColor = C(_p.Text);
-                c.BackColor = c is Button ? C(_p.Card) : C(_p.Bg);
-                if (c is Button b) b.FlatAppearance.BorderColor = C(_p.Line);
+                c.BackColor = c is Button ? C(_p.Raised) : C(_p.Bg);
+                if (c is Switch sw) { sw.On = C(_p.Info); sw.Off = C(_p.Track); }
+                c.Invalidate();
             }
-            if (_model.Paused)
-            {
-                _pause.BackColor = Color.FromArgb(0x33, C(_p.Warn));
-                _pause.FlatAppearance.BorderColor = C(_p.Warn);
-            }
+            if (_model.Paused) _pause.BackColor = Color.FromArgb(0x55, C(_p.Warn));
         }
 
         static string Key(AgentCursors.StepView s) => s == null ? null : s.Agent + "|" + s.Caption + "|" + s.When.Ticks;
@@ -341,7 +403,7 @@ namespace T3LabCAD.Core
             return h;
         }
 
-        static void Round(Graphics g, Brush b, RectangleF r, float radius)
+        internal static void Round(Graphics g, Brush b, RectangleF r, float radius)
         {
             float d = Math.Min(radius * 2, Math.Min(r.Width, r.Height));
             if (d < 1) { g.FillRectangle(b, r); return; }
@@ -356,13 +418,6 @@ namespace T3LabCAD.Core
             }
         }
 
-        /// <summary>A small pill: tinted wash and coloured text (the overall state) or pastel wash and dark ink (an agent).</summary>
-        void Chip(Graphics g, string text, Color back, Color ink, int x, int y, int w, int h)
-        {
-            Round(g, B(back), new RectangleF(x, y, w, h), h / 2f);
-            Draw(g, text, _small, ink, x, y, w, h, TextFormatFlags.HorizontalCenter);
-        }
-
         void PaintCanvas(object sender, PaintEventArgs e)
         {
             Graphics g = e.Graphics;
@@ -371,33 +426,36 @@ namespace T3LabCAD.Core
             _hFont = LineHeight(g, _font);
             _hBold = LineHeight(g, _bold);
             _hSmall = LineHeight(g, _small);
-            int pad = S(10), x = pad, inner = Math.Max(S(120), _canvas.ClientSize.Width - 2 * pad);
-            int top = _canvas.AutoScrollPosition.Y, y = top + S(8);
+            int pad = S(12), x = pad, inner = Math.Max(S(120), _canvas.ClientSize.Width - 2 * pad);
+            int top = _canvas.AutoScrollPosition.Y, y = top + S(10);
+            y = Header(g, x, y, inner) + S(10);
             double since = (DateTime.Now - _modelAt).TotalSeconds;
             var agents = _model.Agents.Take(T3Style.AgentRows).ToList();
 
             if (agents.Count == 0)
             {
-                Draw(g, T3Style.Empty, _bold, C(_p.Text), x, y, inner, _hBold);
-                y += _hBold + S(2);
-                y += Block(g, true, T3Style.EmptyHint(Host), _font, C(_p.Muted), x, y, inner, _hFont, 4) + S(10);
+                int cx = x + S(12), cw = inner - S(24);
+                int h = S(10) + _hBold + S(2) + Block(g, false, T3Style.EmptyHint(Host), _font, C(_p.Muted), cx, 0, cw, _hFont, 4) + S(10);
+                Round(g, B(_p.Card), new RectangleF(x, y, inner, h), S(10));
+                Draw(g, T3Style.Empty, _bold, C(_p.Text), cx, y + S(10), cw, _hBold);
+                Block(g, true, T3Style.EmptyHint(Host), _font, C(_p.Muted), cx, y + S(12) + _hBold, cw, _hFont, 4);
+                y += h + S(8);
             }
             else
             {
-                y = Header(g, x, y, inner) + S(6);
                 foreach (AgentCursors.AgentView agent in agents)
                 {
                     int h = Agent(g, false, agent, x, y, inner, since);
-                    Round(g, B(_p.Card), new RectangleF(x, y, inner, h), S(6));
+                    Round(g, B(_p.Card), new RectangleF(x, y, inner, h), S(10));
                     Agent(g, true, agent, x, y, inner, since);
-                    y += h + S(6);
+                    y += h + S(8);
                 }
             }
 
             if (_model.Paused) y += Block(g, true, T3Style.PausedNote, _small, C(_p.Warn), x, y, inner, _hSmall, 3) + S(6);
 
             // RECENT: every step kept (FeedSize) and FILES: every drawing (FilesMax); the bar scrolls as a whole
-            y = SectionHead(g, T3Style.Recent, _model.Feed.Count > T3Style.FeedShown ? T3Style.MoreSteps(_model.Feed.Count) : "", x, y, inner);
+            y = SectionHead(g, T3Style.Recent, _model.Feed.Count > 0 ? T3Style.MoreSteps(_model.Feed.Count) : "", x, y, inner);
             if (_model.Feed.Count == 0)
             {
                 y += S(4);
@@ -415,7 +473,7 @@ namespace T3LabCAD.Core
             if (shiftPx > 0 && top < 0 && _canvas.IsHandleCreated)   // scrolled back: new rows on top push the view down with them
                 _canvas.BeginInvoke((Action)(() => _canvas.AutoScrollPosition = new Point(0, -_canvas.AutoScrollPosition.Y + shiftPx)));
 
-            y = SectionHead(g, T3Style.FilesTitle, _model.Files.Count > T3Style.FilesShown ? T3Style.MoreFiles(_model.Files.Count) : "", x, y + S(6), inner);
+            y = SectionHead(g, T3Style.FilesTitle, _model.Files.Count > 0 ? T3Style.MoreFiles(_model.Files.Count) : "", x, y + S(6), inner);
             if (_model.Files.Count == 0)
             {
                 y += S(4);
@@ -430,21 +488,74 @@ namespace T3LabCAD.Core
                 _canvas.BeginInvoke((Action)(() => _canvas.AutoScrollMinSize = new Size(0, content)));
         }
 
-        /// <summary>"● 2 agents ............ [Working]": returns the y below it.</summary>
+        /// <summary>The T3Lab wordmark (its orange dot is the bar's only orange), "Agent Cursors", and at the right how many
+        /// agents and what they do ("2 agents · Working"): returns the y below it.</summary>
         int Header(Graphics g, int x, int y, int w)
         {
             List<AgentCursors.AgentView> all = _model.Agents;
             bool working = all.Any(a => a.State == AgentCursors.AgentState.Working);
             bool waiting = all.Any(a => a.State == AgentCursors.AgentState.Queued || a.State == AgentCursors.AgentState.Blocked);
             bool thinking = all.Any(a => a.State == AgentCursors.AgentState.Thinking);
-            string state = T3Style.Overall(_model.Paused, working, waiting, thinking);
-            Color sc = C(_model.Paused || (!working && waiting) ? _p.Warn : working || thinking ? _p.Info : _p.Muted);
-            int rowH = Math.Max(_hBold, _hSmall + S(4)), dot = S(8);
-            g.FillEllipse(B(T3Style.Signal), x, y + (rowH - dot) / 2f, dot, dot);
-            int cw = TextWidth(g, state, _small) + S(14), ch = _hSmall + S(4);
-            Draw(g, T3Style.AgentsSummary(all.Count), _bold, C(_p.Text), x + dot + S(6), y, w - dot - S(12) - cw, rowH);
-            Chip(g, state, Color.FromArgb(48, sc), sc, x + w - cw, y + (rowH - ch) / 2, cw, ch);
+            int rowH = Math.Max(_hBold, S(16));
+            float markH = S((float)T3Style.WordmarkPx), markW = (float)(T3Style.WordmarkW / T3Style.WordmarkH) * markH;
+            Wordmark(g, x, y + (rowH - markH) / 2f, markH, C(_p.Text));
+            int tx = x + (int)Math.Ceiling(markW) + S(8);
+            string right = all.Count == 0 ? "" : T3Style.AgentsSummary(all.Count) + " · " + T3Style.Overall(_model.Paused, working, waiting, thinking);
+            int rw = TextWidth(g, right, _small);
+            Draw(g, T3Style.Heading, _bold, C(_p.Text), tx, y, x + w - tx - rw - S(8), rowH);
+            Draw(g, right, _small, C(_model.Paused || (!working && waiting) ? _p.Warn : _p.Muted), x + w - rw, y, rw, rowH, TextFormatFlags.Right);
             return y + rowH;
+        }
+
+        GraphicsPath _wordmark;
+
+        /// <summary>The wordmark's letters (T3Style.WordmarkPath, SVG units) in ink, its dot in the signal orange, height h px.</summary>
+        void Wordmark(Graphics g, float x, float y, float h, Color ink)
+        {
+            if (_wordmark == null) _wordmark = SvgPath(T3Style.WordmarkPath);
+            float k = h / (float)T3Style.WordmarkH;
+            GraphicsState saved = g.Save();
+            g.TranslateTransform(x, y - (float)T3Style.WordmarkTop * k);
+            g.ScaleTransform(k, k);
+            g.FillPath(B(ink), _wordmark);
+            float r = (float)T3Style.WordmarkDotR;
+            g.FillEllipse(B(T3Style.Signal), (float)T3Style.WordmarkDotX - r, (float)T3Style.WordmarkDotY - r, 2 * r, 2 * r);
+            g.Restore(saved);
+        }
+
+        /// <summary>An SVG path with absolute M, L, H, V, Q and Z (the wordmark's) as a GDI+ path.</summary>
+        internal static GraphicsPath SvgPath(string d)
+        {
+            var path = new GraphicsPath(FillMode.Winding);
+            var tokens = System.Text.RegularExpressions.Regex.Matches(d, @"[MLHVQZ]|-?\d*\.?\d+").Cast<System.Text.RegularExpressions.Match>().Select(m => m.Value).ToList();
+            int i = 0;
+            char cmd = 'M';
+            PointF at = PointF.Empty, start = PointF.Empty;
+            float N() => float.Parse(tokens[i++], System.Globalization.CultureInfo.InvariantCulture);
+            while (i < tokens.Count)
+            {
+                if (char.IsLetter(tokens[i][0])) cmd = tokens[i++][0];
+                switch (cmd)
+                {
+                    case 'M': path.StartFigure(); at = start = new PointF(N(), N()); cmd = 'L'; break;
+                    case 'L': { var p = new PointF(N(), N()); path.AddLine(at, p); at = p; break; }
+                    case 'H': { var p = new PointF(N(), at.Y); path.AddLine(at, p); at = p; break; }
+                    case 'V': { var p = new PointF(at.X, N()); path.AddLine(at, p); at = p; break; }
+                    case 'Q':
+                        {
+                            var c = new PointF(N(), N());
+                            var p = new PointF(N(), N());
+                            // the quadratic as a cubic: control points 2/3 of the way to c
+                            path.AddBezier(at, new PointF(at.X + 2f / 3 * (c.X - at.X), at.Y + 2f / 3 * (c.Y - at.Y)),
+                                new PointF(p.X + 2f / 3 * (c.X - p.X), p.Y + 2f / 3 * (c.Y - p.Y)), p);
+                            at = p;
+                            break;
+                        }
+                    case 'Z': path.CloseFigure(); at = start; break;
+                    default: i++; break;
+                }
+            }
+            return path;
         }
 
         /// <summary>The agent's status at the right of its name, and its colour.</summary>
@@ -453,121 +564,122 @@ namespace T3LabCAD.Core
             int secs = (int)(agent.NowSeconds + since);
             switch (agent.State)
             {
-                case AgentCursors.AgentState.Working: color = ActionColor(agent.NowAction); return $"Working {secs} s";
-                case AgentCursors.AgentState.Blocked: color = C(_p.Warn); return $"Waiting for {Host} {secs} s";
+                case AgentCursors.AgentState.Working: color = C(_p.Ok); return $"Working {secs} s";
+                case AgentCursors.AgentState.Blocked: color = C(_p.Warn); return T3Style.WaitingCaption(Host, secs);
                 case AgentCursors.AgentState.Queued:
                 case AgentCursors.AgentState.Paused: color = C(_p.Warn); return agent.Status;
-                case AgentCursors.AgentState.Thinking: color = C(_p.Info); return "Thinking" + T3Style.Dots();
+                case AgentCursors.AgentState.Thinking: color = Color.Empty; return T3Style.ThinkingCaption;
                 default:
-                    color = C(_p.Muted);
+                    color = Color.Empty;   // no dot
                     return agent.LastEnd.HasValue ? "Idle · " + T3Style.Ago(agent.LastEnd.Value) : "Idle";
             }
         }
 
-        /// <summary>One agent's card: name and status, counts, goal, steps with progress, the band of what runs now. Its height.</summary>
+        /// <summary>One agent's card: dart, name and status; goal; Step n of N and the counts; a thin progress line; the plan;
+        /// the line of what runs now (action dot, verb, subject; yellow while it waits). Its height.</summary>
         int Agent(Graphics g, bool draw, AgentCursors.AgentView agent, int x0, int y0, int width, double since)
         {
-            int x = x0 + S(10), w = width - S(20), y = y0 + S(8), indent = S(18);
+            int x = x0 + S(12), w = width - S(24), y = y0 + S(10), indent = S(21);
+            Color role = Role(agent.Color);
 
-            // name row: pointer, name (cut with … before it reaches the status), status
+            // name row: dart, name (cut with … before it reaches the status), status with its dot
             string status = Status(agent, since, out Color sc);
-            int sw = Math.Min(TextWidth(g, status, _small), w / 2), rowH = Math.Max(_hBold, S(15));
+            bool dot = sc != Color.Empty;
+            int dotW = dot ? S(12) : 0, sw = Math.Min(TextWidth(g, status, _small) + dotW, w / 2), rowH = Math.Max(_hBold, S(15));
             if (draw)
             {
-                Pointer(g, agent.Color, x, y + (rowH - S(15)) / 2f);
+                Dart(g, role, x, y + (rowH - S(13)) / 2f);
                 Draw(g, agent.Name, _bold, C(_p.Text), x + indent, y, w - indent - sw - S(8), rowH);
-                Draw(g, status, _small, sc, x + w - sw, y, sw, rowH, TextFormatFlags.Right);
+                if (dot)
+                {
+                    float d = S(6);
+                    g.FillEllipse(B(sc), x + w - sw, y + (rowH - d) / 2f, d, d);
+                }
+                Draw(g, status, _small, dot ? C(_p.Text2) : C(_p.Muted), x + w - sw + dotW, y, sw - dotW, rowH, TextFormatFlags.Right);
             }
-            y += rowH;
-            if (draw) Draw(g, T3Style.Counts(agent.Calls, agent.Changes), _small, C(_p.Muted), x + indent, y, w - indent, _hSmall);
-            y += _hSmall + S(4);
+            y += rowH + S(2);
 
             if (!string.IsNullOrEmpty(agent.Goal))
-                y += Block(g, draw, agent.Goal, _font, C(_p.Text), x + indent, y, w - indent, _hFont, 3) + S(6);
+                y += Block(g, draw, agent.Goal, _font, C(_p.Text), x + indent, y, w - indent, _hFont, 3) + S(4);
 
-            if (agent.Tasks != null && agent.Tasks.Count > 0)
+            // "Step 2 of 4" left, "12 calls · 4 changes" right (the counts alone when there is no plan)
+            bool plan = agent.Tasks != null && agent.Tasks.Count > 0;
+            string counts = T3Style.Counts(agent.Calls, agent.Changes);
+            if (draw)
+            {
+                if (plan)
+                {
+                    int cw = TextWidth(g, counts, _small);
+                    Draw(g, T3Style.StepOf(agent.Step, agent.Tasks.Count, agent.PlanDone), _small, C(_p.Muted), x + indent, y, w - indent - cw - S(6), _hSmall);
+                    Draw(g, counts, _small, C(_p.Muted), x + w - cw, y, cw, _hSmall, TextFormatFlags.Right);
+                }
+                else Draw(g, counts, _small, C(_p.Muted), x + indent, y, w - indent, _hSmall);
+            }
+            y += _hSmall + S(4);
+
+            if (plan)
             {
                 int done = agent.PlanDone ? agent.Tasks.Count : Math.Max(0, Math.Min(agent.Tasks.Count, agent.Step - 1));
-                string label = T3Style.StepOf(agent.Step, agent.Tasks.Count, agent.PlanDone);
-                int lw = TextWidth(g, label, _small), barX = x + indent + lw + S(8), barW = x + w - barX, barH = Math.Max(3, S(4));
+                float part = agent.PlanDone ? 1f : (done + 0.5f) / agent.Tasks.Count;
+                int barH = Math.Max(2, S(3)), barW = w - indent;
                 if (draw)
                 {
-                    Draw(g, label, _small, C(_p.Muted), x + indent, y, lw + S(2), _hSmall);
-                    if (barW > S(16))
-                    {
-                        float by = y + (_hSmall - barH) / 2f;
-                        Round(g, B(_p.Track), new RectangleF(barX, by, barW, barH), barH / 2f);
-                        if (done > 0) Round(g, B(agent.Color), new RectangleF(barX, by, barW * (float)done / agent.Tasks.Count, barH), barH / 2f);
-                    }
+                    Round(g, B(_p.Track), new RectangleF(x + indent, y, barW, barH), barH / 2f);
+                    Round(g, B(role), new RectangleF(x + indent, y, barW * part, barH), barH / 2f);
                 }
-                y += _hSmall + S(6);
+                y += barH + S(6);
 
-                int markW = new[] { "✓", "▸", "○" }.Max(m => TextWidth(g, m, _font)) + S(6);
-                int numW = TextWidth(g, agent.Tasks.Count + ".", _font) + S(5), taskH = Math.Max(_hFont, _hBold) + S(3);
+                int markW = TextWidth(g, "✓", _font) + S(6), taskH = Math.Max(_hFont, _hBold) + S(3);
                 for (int i = 0; i < agent.Tasks.Count; i++)
                 {
                     bool isDone = agent.PlanDone || i < agent.Step - 1, now = !agent.PlanDone && i == agent.Step - 1;
                     if (draw)
                     {
-                        Color mark = isDone ? C(_p.Ok) : now ? agent.Color : C(_p.Faint), ink = now ? C(_p.Text) : isDone ? C(_p.Muted) : C(_p.Text2);
-                        Font f = now ? _bold : _font;
-                        Draw(g, T3Style.TaskMark(isDone, now), _font, mark, x + indent, y, markW, taskH);
-                        Draw(g, (i + 1) + ".", f, ink, x + indent + markW, y, numW, taskH);
-                        Draw(g, agent.Tasks[i], f, ink, x + indent + markW + numW, y, w - indent - markW - numW, taskH);
+                        Color ink = now ? C(_p.Text) : C(_p.Muted);
+                        if (now)
+                        {
+                            float d = S(6);
+                            g.FillEllipse(B(role), x + indent + S(1), y + (taskH - d) / 2f, d, d);
+                        }
+                        else Draw(g, T3Style.TaskMark(isDone, false), _font, isDone ? C(_p.Ok) : C(_p.Faint), x + indent, y, markW, taskH);
+                        Draw(g, agent.Tasks[i], now ? _bold : _font, ink, x + indent + markW, y, w - indent - markW, taskH);
                     }
                     y += taskH;
                 }
-                y += S(2);
             }
 
             if (agent.Working && agent.Now != null)
             {
-                // the band: the action's colour while it runs; amber while it waits its turn or for AutoCAD
+                // the line of what runs now: the action's dot, the verb muted, the subject; yellow while it waits
                 bool waits = agent.State == AgentCursors.AgentState.Queued || agent.State == AgentCursors.AgentState.Blocked;
                 Color ac = waits ? C(_p.Warn) : ActionColor(agent.NowAction);
                 string head = agent.State == AgentCursors.AgentState.Queued
-                    ? "IN LINE · " + (agent.Behind != null ? "after " + agent.Behind : "waiting its turn") + (agent.Ahead > 0 ? $", {agent.Ahead} more ahead" : "")
-                    : agent.State == AgentCursors.AgentState.Blocked ? $"WAITING · {Host} is busy (a dialog or a long operation)"
-                    : agent.NowAction.ToString().ToUpperInvariant();
-                y += S(4);
-                int bp = S(6), bandH = (waits ? _hSmall + S(2) : 0) + _hBold + 2 * bp;
+                    ? "In line · " + (agent.Behind != null ? "after " + agent.Behind : "waiting its turn") + (agent.Ahead > 0 ? $", {agent.Ahead} more ahead" : "")
+                    : agent.State == AgentCursors.AgentState.Blocked ? $"Waiting · {Host} is busy (a dialog or a long operation)"
+                    : agent.NowAction.ToString();
+                y += S(6);
+                int lineH = Math.Max(_hBold, _hFont);
                 if (draw)
                 {
-                    Round(g, B(Color.FromArgb(44, ac)), new RectangleF(x, y, w, bandH), S(4));
-                    g.FillRectangle(B(ac), x, y + S(2), Math.Max(2, S(3)), bandH - S(4));
-                    int tx = x + S(10), tw = w - S(16);
-                    if (waits)
-                    {
-                        Draw(g, head, _small, ac, tx, y + bp, tw, _hSmall);
-                        Draw(g, agent.Now, _bold, C(_p.Text), tx, y + bp + _hSmall + S(2), tw, _hBold);
-                    }
-                    else
-                    {
-                        int hw = TextWidth(g, head, _small);
-                        Draw(g, agent.Now, _bold, C(_p.Text), tx, y + bp, tw - hw - S(8), _hBold);
-                        Draw(g, head, _small, ac, tx + tw - hw, y + bp, hw, _hBold, TextFormatFlags.Right);
-                    }
+                    float d = S(6);
+                    g.FillEllipse(B(ac), x + S(1), y + (lineH - d) / 2f, d, d);
+                    int hx = x + S(13), hw = Math.Min(TextWidth(g, head, _font), (w - S(13)) / 2);
+                    Draw(g, head, _font, C(_p.Muted), hx, y, hw, lineH);
+                    Draw(g, agent.Now, _bold, C(_p.Text), hx + hw + S(6), y, x + w - hx - hw - S(6), lineH);
                 }
-                y += bandH;
+                y += lineH;
             }
-            else if (agent.State == AgentCursors.AgentState.Thinking)
-            {
-                if (draw) Draw(g, T3Style.Thinking + " " + T3Style.Dots(), _italic, C(_p.Muted), x + indent, y, w - indent, _hSmall + S(2));
-                y += _hSmall + S(2);
-            }
-            return y - y0 + S(8);
+            return y - y0 + S(10);
         }
 
-        /// <summary>"RECENT" … "30 steps · scroll for more", then a line: the y below it.</summary>
+        /// <summary>"Recent" … "30 steps" (no rule under it): the y below it.</summary>
         int SectionHead(Graphics g, string title, string more, int x, int y, int w)
         {
-            y += S(4);
+            y += S(6);
             int mw = TextWidth(g, more, _small);
             Draw(g, title, _small, C(_p.Muted), x, y, w - mw - S(6), _hSmall);
             Draw(g, more, _small, C(_p.Muted), x + w - mw, y, mw, _hSmall, TextFormatFlags.Right);
-            y += _hSmall + S(4);
-            g.FillRectangle(B(_p.Line), x, y - S(2), w, Math.Max(1, S(1)));
-            return y;
+            return y + _hSmall + S(4);
         }
 
         /// <summary>One drawing of FILES: name (bold when active) … background tag, "3 calls · 12 s", a dot per agent.</summary>
@@ -577,44 +689,38 @@ namespace T3LabCAD.Core
             for (int i = Math.Min(f.Agents.Count, 4) - 1; i >= 0; i--)
             {
                 right -= dot;
-                g.FillEllipse(B(f.Agents[i]), right, y + (rowH - dot) / 2f, dot, dot);
+                g.FillEllipse(B(Role(f.Agents[i])), right, y + (rowH - dot) / 2f, dot, dot);
                 right -= S(3);
             }
             string meta = T3Style.FileMeta(f.Calls, f.When);
             int mw = TextWidth(g, meta, _small);
             right -= mw + S(4);
             Draw(g, meta, _small, C(_p.Muted), right, y, mw, rowH);
+            // the name, then a grey "background" pill right after it
+            int tagW = f.Background ? TextWidth(g, T3Style.BackgroundTag, _small) + S(10) : 0;
+            int nameW = Math.Min(TextWidth(g, f.Name, f.Active ? _bold : _font) + S(2), right - x - S(6) - (tagW > 0 ? tagW + S(6) : 0));
+            Draw(g, f.Name, f.Active ? _bold : _font, C(_p.Text), x, y, nameW, rowH);
             if (f.Background)
             {
-                int tw = TextWidth(g, T3Style.BackgroundTag, _small) + S(8), th = _hSmall + S(2);
-                right -= tw + S(6);
-                g.DrawRectangle(P(C(_p.Line)), right, y + (rowH - th) / 2, tw, th);
-                Draw(g, T3Style.BackgroundTag, _small, C(_p.Muted), right, y + (rowH - th) / 2, tw, th, TextFormatFlags.HorizontalCenter);
+                int th = _hSmall + S(2), tx = x + nameW + S(6);
+                Round(g, B(_p.Raised), new RectangleF(tx, y + (rowH - th) / 2f, tagW, th), S(4));
+                Draw(g, T3Style.BackgroundTag, _small, C(_p.Muted), tx, y + (rowH - th) / 2, tagW, th, TextFormatFlags.HorizontalCenter);
             }
-            Draw(g, f.Name, f.Active ? _bold : _font, C(_p.Text), x, y, right - x - S(6), rowH);
             return y + rowH;
         }
 
-        /// <summary>One step of RECENT: action stripe, mark, caption … agent chip, time; a second line for an error or changes.</summary>
+        /// <summary>One step of Recent: mark, the action's dot, caption … "Claude · 12 s"; a second line for an error or changes.</summary>
         int FeedRow(Graphics g, AgentCursors.StepView step, int x, int y, int w)
         {
             string state = step.State.ToString();
-            int rowH = _hFont + S(6), markW = TextWidth(g, "✕", _small) + S(8), cx = x + S(8) + markW;
-            g.FillRectangle(B(ActionColor(step.Action)), x, y + S(4), Math.Max(2, S(3)), rowH - S(8));
-            Draw(g, T3Style.Mark(state), _small, C(T3Style.MarkColor(state, _p)), x + S(8), y, markW, rowH);
+            int rowH = _hFont + S(6), markW = TextWidth(g, "✕", _small) + S(4), d = S(6), cx = x + markW + d + S(6);
+            Draw(g, T3Style.Mark(state), _small, C(T3Style.MarkColor(state, _p)), x, y, markW, rowH);
+            g.FillEllipse(B(ActionColor(step.Action)), x + markW, y + (rowH - d) / 2f, d, d);
 
-            string time = T3Style.AgoShort(step.When);
-            int tw = TextWidth(g, time, _small), right = x + w - tw;
-            Draw(g, time, _small, C(_p.Muted), right, y, tw, rowH, TextFormatFlags.Right);
-            right -= S(6);
-            int chipW = TextWidth(g, step.Agent, _small) + S(12), chipH = _hSmall + S(3);
-            if (!string.IsNullOrEmpty(step.Agent) && right - chipW - cx > S(70))
-            {
-                right -= chipW;
-                Chip(g, step.Agent, C(T3Style.Wash((uint)step.Color.ToArgb(), 0.28)), C(T3Style.TagInk), right, y + (rowH - chipH) / 2, chipW, chipH);
-                right -= S(6);
-            }
-            Draw(g, step.Caption, _font, C(_p.Text), cx, y, right - cx, rowH);
+            string who = (string.IsNullOrEmpty(step.Agent) ? "" : step.Agent + " · ") + T3Style.AgoShort(step.When);
+            int tw = Math.Min(TextWidth(g, who, _small), w / 2), right = x + w - tw;
+            Draw(g, who, _small, C(_p.Muted), right, y, tw, rowH, TextFormatFlags.Right);
+            Draw(g, step.Caption, _font, C(_p.Text), cx, y, right - cx - S(6), rowH);
             y += rowH;
 
             string detail = step.State == StepState.Ok
@@ -623,19 +729,18 @@ namespace T3LabCAD.Core
             if (detail.Length > 0)
             {
                 Color dc = step.State == StepState.Ok ? C(_p.Muted) : C(T3Style.MarkColor(state, _p));
-                y += Block(g, true, detail, _small, dc, cx, y - S(2), x + w - cx, _hSmall, 2);
+                y += Block(g, true, detail, _small, dc, cx, y - S(3), x + w - cx, _hSmall, 2);
             }
-            return y;
+            return y + S(2);
         }
 
-        /// <summary>The agent's avatar on the bar: the pointer it moves over the drawing (15 px tall at 100 %).</summary>
-        void Pointer(Graphics g, Color color, float x, float y)
+        /// <summary>The agent's avatar on the bar: the same solid dart it moves over the drawing (13 px at 100 %).</summary>
+        void Dart(Graphics g, Color color, float x, float y)
         {
-            float k = _k;
-            var pts = new[] { new PointF(x, y), new PointF(x, y + 13 * k), new PointF(x + 3.6f * k, y + 9.6f * k), new PointF(x + 6.2f * k, y + 14.5f * k),
-                              new PointF(x + 8.2f * k, y + 13.6f * k), new PointF(x + 5.8f * k, y + 8.8f * k), new PointF(x + 10.5f * k, y + 8.8f * k) };
+            double[] d = T3Style.Dart;
+            var pts = new PointF[4];
+            for (int i = 0; i < 4; i++) pts[i] = new PointF(x + (float)d[2 * i] * _k, y + (float)d[2 * i + 1] * _k);
             g.FillPolygon(B(color), pts);
-            g.DrawPolygon(P(Color.White), pts);
         }
 
         protected override void Dispose(bool disposing)
@@ -646,6 +751,7 @@ namespace T3LabCAD.Core
                 _bold.Dispose();
                 _small.Dispose();
                 _italic.Dispose();
+                _wordmark?.Dispose();
                 _tips.Dispose();
                 foreach (SolidBrush b in _brushes.Values) b.Dispose();
                 foreach (Pen p in _pens.Values) p.Dispose();
