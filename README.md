@@ -71,7 +71,7 @@ The installer adds the server `t3lab-tekla-mcp` to every AI app it finds on this
 To connect again, check or remove later:
 
 - **MCP Settings › Connect** (see [MCP Settings](#mcp-settings))
-- `python -I "%APPDATA%\T3LabTekla\bridge.py" connect [--check] [--remove] [--clients=a,b]`
+- `python -I "%APPDATA%\T3LabTekla\bridge.py" connect [--check [--json]] [--remove] [--clients=a,b] [--dry-run] [--force]`
 
 Any other MCP client: add this entry to its MCP config (**MCP Settings › Connect › Copy** gives it with the real paths of this PC):
 
@@ -105,7 +105,7 @@ A small window, the same file in all five T3Lab MCPs (`bridge/t3lab_mcp_settings
 
 | Tab | What it does |
 |---|---|
-| **Connect** | *Connect all AI apps* · *Check* · *Remove* (runs `bridge.py connect`; the result shows in the window) · the `mcpServers` JSON with *Copy*, for other AI apps |
+| **Connect** | One row per AI app found on this PC (Claude Desktop + Claude Code are one *Claude* row) with its state: *Connected* (read back from its file), *Update* (old bridge path, missing Python or no `-I`), *Connect*, *Retry* with the reason. *Connect all* · *Remove all* · *Check again* run `register_mcp.py` and read every file again; your own args, env and other servers are kept, each file is backed up first (newest 3 kept). *Copy config*: the `mcpServers` JSON for other AI apps |
 | **Settings** | What AI apps may do: *Read only* / *Change* / *Everything* (= `--tier` read · trusted · experimental) · blocked tools (`--deny`) · longest wait for a turn (`--queue-wait`) · audit log · pause AI changes in Tekla Structures (the `paused` file) |
 
 Saved in `%APPDATA%\T3LabTekla\settings.json`. Every AI app that uses Tekla Structures applies it from its next call: no restart. A `--tier` / `--deny` flag or a `T3LABTEKLA_*` variable in one AI app's config still wins for that app. No MCP tool can change these settings, only you: the window, or `bridge.py settings set tier=read deny=a,b queue_wait_s=60 audit=off`. The embeddable Python has no tkinter: there the window opens `settings.json` in Notepad instead.
@@ -153,7 +153,7 @@ Everything you can do in Tekla Structures also works from a shell (`B` = `python
 | Start / stop the agent | — (the bridge starts it; it exits with Tekla) | `B status` says whether Tekla answers | — |
 | Agent Cursors (the Agent Bar) | `B bar` | `B cursors status\|on\|pause` | `agent_cursors` (status · on · pause) |
 | Resume | Resume on the Agent Bar | — (you only) | — (you only) |
-| Connect AI apps | Settings › Connect | `B connect [--check] [--remove]` | — |
+| Connect AI apps | Settings › Connect | `B connect [--check [--json]] [--remove]` | — |
 | MCP Settings | Settings | `B settings` (window) · `B settings show` · `B settings set tier=read ...` | — (you only) |
 | Status | — | `B status` | `get_status` |
 | Any tool | — | `B call <tool> --param=value` | the tool itself |
