@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- Review before apply and wire protocol 1 without Tekla (src/T3LabTekla.Agent/PreviewTokens.cs, Auth.cs): argument hash,
-       fingerprint, token store, verify check, auth token. No Tekla API, so it runs anywhere.
+       fingerprint, token store, verify check, auth token, Show on model (ShowOnModelPlan.cs). No Tekla API, so it runs anywhere.
        From the repo root: dotnet run, project tests/preview_test (exit code = number of failures). -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -15,5 +15,6 @@
     <Compile Include="../../src/T3LabTekla.Agent/PreviewTokens.cs" />
     <Compile Include="../../src/T3LabTekla.Agent/Auth.cs" />
     <Compile Include="../../src/T3LabTekla.Agent/Log.cs" />
+    <Compile Include="../../src/T3LabTekla.Agent/ShowOnModelPlan.cs" />
   </ItemGroup>
 </Project>
