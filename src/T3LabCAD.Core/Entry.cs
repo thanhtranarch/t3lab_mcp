@@ -62,7 +62,7 @@ namespace T3LabCAD.Core
             Log.Info($"started v{Version} on 127.0.0.1:{server.Port}, {Registry.Count} tools, pid {Process.GetCurrentProcess().Id}");
         }
 
-        /// <summary>AutoCAD's theme (COLORTHEME 0 = dark) for MCP Settings and the Agent Bar, whose theme auto follows it.</summary>
+        /// <summary>AutoCAD's theme (COLORTHEME 0 = dark) for MCP Connection and the Agent Bar, whose theme auto follows it.</summary>
         static void WriteTheme()
         {
             bool dark;

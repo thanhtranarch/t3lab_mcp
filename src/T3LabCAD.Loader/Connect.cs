@@ -58,7 +58,7 @@ namespace T3LabCAD.Loader
         }
 
         /// <summary>
-        /// Settings (T3MCPSETTINGS, ribbon): %APPDATA%\T3LabCAD\t3lab_mcp_settings.py with pythonw (no console behind it).
+        /// MCP Connection (T3MCPSETTINGS, ribbon; called Settings before): %APPDATA%\T3LabCAD\t3lab_mcp_settings.py with pythonw (no console behind it).
         /// Returns the line for the command line.
         /// </summary>
         internal static string OpenSettings()
@@ -74,9 +74,9 @@ namespace T3LabCAD.Loader
                 {
                     UseShellExecute = false, CreateNoWindow = true,
                 });
-                return "T3Lab CAD MCP: MCP Settings opened in its own window.";
+                return "T3Lab CAD MCP: MCP Connection opened in its own window.";
             }
-            catch (Exception ex) { return "T3Lab CAD MCP: could not open MCP Settings: " + ex.Message; }
+            catch (Exception ex) { return "T3Lab CAD MCP: could not open MCP Connection: " + ex.Message; }
         }
 
         /// <summary>A real python.exe (the client configs keep its path): PATH, per-user / all-users installs, the py launcher, the Store.</summary>

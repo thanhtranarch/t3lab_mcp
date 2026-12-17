@@ -64,7 +64,8 @@ namespace T3LabCAD.Loader
         [CommandMethod("T3LAB", "T3MCPCONNECT", CommandFlags.Modal)]
         public void ConnectAi() => Guard(Connect.Run);
 
-        /// <summary>MCP Settings (ribbon): the window of t3lab_mcp_settings.py, as T3Lab Revit MCP's Settings button.</summary>
+        /// <summary>MCP Connection (ribbon; called Settings before): the window of t3lab_mcp_settings.py, as T3Lab Revit MCP's MCP Connection button.
+        /// The command keeps its name T3MCPSETTINGS (typed by users and scripts).</summary>
         [CommandMethod("T3LAB", "T3MCPSETTINGS", CommandFlags.Modal)]
         public void McpSettings() => Guard(() => CoreHost.Write(Connect.OpenSettings()));
 

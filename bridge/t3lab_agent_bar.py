@@ -12,8 +12,8 @@ bar reads them all:
              exports and imports; "background" when the user does not see it in a window
 The in-app bars (Revit HUD, AutoCAD palette, SketchUp dialog) show the same rows with the same words and colours
 (T3Style); this one adds the apps with no bar of their own (Archicad, Tekla) and the view across apps.
-Settings opens MCP Settings (t3lab_mcp_settings.py next to this file) for the app the bar is filtered on, else this copy's app.
-Colours are T3 Lattice (T3Lab Harness tokens.css). The theme is the one MCP Settings saves (theme in settings.json): auto
+MCP Connection opens that window (t3lab_mcp_settings.py next to this file) for the app the bar is filtered on, else this copy's app.
+Colours are T3 Lattice (T3Lab Harness tokens.css). The theme is the one MCP Connection saves (theme in settings.json): auto
 follows the app's own theme, which its add-in writes to <data folder>/host_theme while it runs, else Night; Dark / Light
 on the bar overrides it until the bar closes. Orange is an external AI app (Claude, ChatGPT, Cursor, ...), cyan is
 T3Lab Harness; a second agent at the same time gets another colour.
@@ -88,7 +88,7 @@ def distinct(wanted, name, used):
 
 
 def bar_theme(appdata=APPDATA, host=None):
-    """night or paper: the theme MCP Settings saved (newest settings.json of the apps, else auto); auto follows the theme the
+    """night or paper: the theme MCP Connection saved (newest settings.json of the apps, else auto); auto follows the theme the
     add-in of the app (the filtered one, else the newest) wrote to host_theme, else night."""
     def newest(name):
         best = (0.0, None)
@@ -350,7 +350,7 @@ def run():
 
     def toggle_dark():
         state["dark"] = not state["dark"]
-        state["dark_set"] = True         # the person chose: MCP Settings' theme no longer moves it until the bar closes
+        state["dark_set"] = True         # the person chose: MCP Connection's theme no longer moves it until the bar closes
         render(force=True)
 
     pause_files = {h: os.path.join(APPDATA, folder, "paused") for h, folder in HOSTS if h in NO_BAR}
@@ -369,7 +369,7 @@ def run():
         render(force=True)
 
     def open_settings():
-        # MCP Settings of the app the bar is filtered on, else of the app this copy belongs to; its own process
+        # MCP Connection of the app the bar is filtered on, else of the app this copy belongs to; its own process
         script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "t3lab_mcp_settings.py")
         if not os.path.isfile(script):
             return
@@ -380,7 +380,7 @@ def run():
         import subprocess
         subprocess.Popen([exe, "-I", script] + host_arg, close_fds=True)
 
-    button("Settings", open_settings)
+    button("MCP Connection", open_settings)
     button("Clear", clear)
     dark_btn = button("Dark", toggle_dark)
     pause_btns = {h: button("Pause " + h, lambda h=h: toggle_pause(h)) for h in NO_BAR}
@@ -533,7 +533,7 @@ def run():
         try:
             feed.poll()
             state["polls"] += 1
-            if not state["dark_set"] and state["polls"] % 5 == 0:     # MCP Settings or the app changed its theme
+            if not state["dark_set"] and state["polls"] % 5 == 0:     # MCP Connection or the app changed its theme
                 state["dark"] = bar_theme(host=state["host"]) == "night"
             render()
         except Exception as ex:  # the bar must never die on one bad line

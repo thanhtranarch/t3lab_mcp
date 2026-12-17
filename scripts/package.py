@@ -45,7 +45,7 @@ def entries(configuration="Release"):
         raise SystemExit("Not built:\n  " + "\n  ".join(missing))
     out.append((os.path.join(ROOT, "bridge", "t3lab_cad_bridge.py"), "T3LabCAD/bridge.py"))
     out.append((os.path.join(ROOT, "bridge", "t3lab_agent_bar.py"), "T3LabCAD/t3lab_agent_bar.py"))     # bridge.py bar
-    out.append((os.path.join(ROOT, "bridge", "t3lab_mcp_settings.py"), "T3LabCAD/t3lab_mcp_settings.py"))   # MCP Settings
+    out.append((os.path.join(ROOT, "bridge", "t3lab_mcp_settings.py"), "T3LabCAD/t3lab_mcp_settings.py"))   # MCP Connection
     out.append((os.path.join(ROOT, "scripts", "register_mcp.py"), "T3LabCAD/register_mcp.py"))   # the ribbon's Connect AI runs it
     snapshot = os.path.join(ROOT, "bridge", "tools_snapshot.json")
     if os.path.isfile(snapshot):

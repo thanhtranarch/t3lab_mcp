@@ -17,7 +17,7 @@ namespace T3LabCAD.Loader
     /// workspace switch: CUIx tabs can arrive after the ribbon. Only when none has appeared after RetryS does the panel go
     /// on a stand-in tab titled "Add-ins", and it moves to the real tab if that shows up while the timer still runs.
     /// Same buttons, order, names, icons (T3Icons) and tooltips as T3Lab Revit MCP's panel on Revit's Add-Ins tab:
-    /// [Start / Stop] [Agent Cursors] [Connect AI] [Status | Settings | Reload].
+    /// [Start / Stop] [Agent Cursors] [Connect AI] [Status | MCP Connection | Reload].
     /// </summary>
     internal static class T3Ribbon
     {
@@ -123,14 +123,15 @@ namespace T3LabCAD.Loader
             source.Items.Add(Button("Connect\nAI", "T3MCPCONNECT", "connect", true,
                 $"Add this {Host} to Claude Desktop, Claude Code, Codex, Cursor, VS Code, Gemini CLI, Windsurf and Antigravity in one click, " +
                 "or check what is connected."));
-            // Status, Settings and Reload stacked, as on Revit's panel
+            // Status, MCP Connection and Reload stacked, as on Revit's panel
             var row = new RibbonRowPanel();
             row.Items.Add(Button("Status", "T3MCPSTATUS", "status", false,
                 "Server status: port, tools, calls, the call queue, Agent Cursors and the log folder."));
             row.Items.Add(new RibbonRowBreak());
-            row.Items.Add(Button("Settings", "T3MCPSETTINGS", "settings", false,
-                $"MCP Settings: connect AI apps and choose what they may do in this {Host} (read only, change, or everything), " +
-                $"blocked tools, the wait for a turn, the audit log and the start with {Host}."));
+            row.Items.Add(Button("MCP Connection", "T3MCPSETTINGS", "settings", false,
+                "MCP Connection: connect this add-in to AI apps (Claude, Codex, Cursor, VS Code, Gemini...) and check their status. " +
+                $"Settings tab: what they may do in this {Host} (read only, change, or everything), blocked tools, the wait for a turn, " +
+                $"the audit log and the start with {Host}."));
             row.Items.Add(new RibbonRowBreak());
             row.Items.Add(Button("Reload", "T3MCPRELOAD", "reload", false,
                 $"Load T3LabCAD.Core.dll again after an update, without restarting {Host}."));

@@ -42,7 +42,7 @@ Options (flag or environment variable), for the MCP client config:
     --lane=<lane>     T3LABCAD_LANE          person (default) | task | auto: queue order, never permissions
     --queue-wait=<s>  T3LABCAD_QUEUE_WAIT_S  longest wait for a turn in AutoCAD (default 45, under clients' ~60 s)
     --audit=0         T3LABCAD_AUDIT=0       no audit log (%APPDATA%/T3LabCAD/audit/<day>.jsonl)
-    MCP Settings (bridge.py settings) saves tier, deny, queue wait and audit for every AI app in settings.json;
+    MCP Connection (bridge.py settings) saves tier, deny, queue wait and audit for every AI app in settings.json;
     a flag or variable above wins for that client.
 
 Stdlib only.
@@ -158,12 +158,12 @@ NOT_RUNNING = (
 ).format(PORT_MIN, PORT_MAX)
 
 
-SETTINGS_FILE = os.path.join(DATA_DIR, "settings.json")   # MCP Settings (bridge.py settings, t3lab_mcp_settings.py)
-SAVED = {"tier": "tier", "deny": "deny", "queue-wait": "queue_wait_s", "audit": "audit"}   # option -> key MCP Settings saves
+SETTINGS_FILE = os.path.join(DATA_DIR, "settings.json")   # MCP Connection (bridge.py settings, t3lab_mcp_settings.py)
+SAVED = {"tier": "tier", "deny": "deny", "queue-wait": "queue_wait_s", "audit": "audit"}   # option -> key MCP Connection saves
 
 
 def saved_option(name):
-    """What MCP Settings saved for every AI app of this machine, as text, or None."""
+    """What MCP Connection saved for every AI app of this machine, as text, or None."""
     if name not in SAVED:
         return None
     try:
@@ -179,7 +179,7 @@ def saved_option(name):
 
 
 def option(name, env, default=None):
-    """--name=value on the command line, else the environment variable, else MCP Settings, else default."""
+    """--name=value on the command line, else the environment variable, else MCP Connection, else default."""
     prefix = "--" + name + "="
     for arg in sys.argv[1:]:
         if arg.startswith(prefix):
@@ -196,7 +196,7 @@ OPTIONS_STAMP = [object()]                  # settings.json as last read
 
 
 def load_options():
-    """Tier, blocked tools, audit and queue wait: at start, and again after MCP Settings saved new ones."""
+    """Tier, blocked tools, audit and queue wait: at start, and again after MCP Connection saved new ones."""
     global TIER, DENY, AUDIT, QUEUE_WAIT_S
     tier = (option("tier", "T3LABCAD_TIER") or "trusted").strip().lower()
     if tier not in TIERS:
@@ -823,7 +823,7 @@ Commands
   connect [--check [--json]] [--remove] [--clients=a,b] [--dry-run] [--force]
                                 add this AutoCAD to the AI apps on this PC (or check / remove), as the Connect AI button
   settings [show | set key=value ...]
-                                MCP Settings: the window (Connect AI apps, what they may do), or show / change the settings:
+                                MCP Connection: the window (Connect AI apps, what they may do), or show / change the settings:
                                 tier=read|trusted|experimental deny=a,b queue_wait_s=45 audit=on|off (paused, autostart)
   verify <file|folder|glob>... [--ext=pdf,dwg] [--since=minutes] [--expect=N]
                                 exported files exist, are not empty and start like their format
@@ -1076,7 +1076,7 @@ def cli_help(name):
 def cli_connect(words, flags):
     """bridge.py connect [--check [--json]] [--remove] [--clients a,b | --clients=a,b] [--dry-run] [--force]: register_mcp.py next
     to this bridge (installed) or in scripts/ (a checkout). The Python written into the AI apps is the one install.ps1 set up
-    (<data folder>/python) when there is one, else this one: the same entry MCP Settings and the installer write."""
+    (<data folder>/python) when there is one, else this one: the same entry MCP Connection and the installer write."""
     here = os.path.dirname(os.path.abspath(__file__))
     script = next((p for p in (os.path.join(here, "register_mcp.py"), os.path.join(here, "..", "scripts", "register_mcp.py"))
                    if os.path.isfile(p)), None)
@@ -1117,7 +1117,7 @@ def cli_bar():
 
 
 def cli_settings(words):
-    """bridge.py settings [show | set key=value ...]: MCP Settings (t3lab_mcp_settings.py next to this file). The user's own
+    """bridge.py settings [show | set key=value ...]: MCP Connection (t3lab_mcp_settings.py next to this file). The user's own
     switch: no MCP tool changes it."""
     script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "t3lab_mcp_settings.py")
     if not os.path.isfile(script):

@@ -26,7 +26,7 @@ AI app ──stdio MCP──> bridge.py (%APPDATA%\T3LabCAD) ──TCP 127.0.0.1
 | Units | drawing units; entities by handle |
 | Tools | 70 (68 in AutoCAD, 2 in the bridge) |
 
-Part of the T3Lab MCP family. All five share one bridge design, MCP Settings, the T3Lab Agent Bar and version 1.1.0:
+Part of the T3Lab MCP family. All five share one bridge design, MCP Connection, the T3Lab Agent Bar and version 1.1.0:
 
 | App | Repository | How it reaches the app |
 |---|---|---|
@@ -90,11 +90,11 @@ The installer adds the server `t3lab-cad-mcp` to every AI app it finds on this P
 
 To connect again, check or remove later:
 
-- **MCP Settings › Connect** (see [MCP Settings](#mcp-settings))
+- **MCP Connection › Connect** (see [MCP Connection](#mcp-connection))
 - **Add-ins › T3Lab MCP › Connect AI** in AutoCAD, or the command `T3MCPCONNECT` (*Check* only checks)
 - `python -I "%APPDATA%\T3LabCAD\bridge.py" connect [--check [--json]] [--remove] [--clients=a,b] [--dry-run] [--force]`
 
-Any other MCP client: add this entry to its MCP config (**MCP Settings › Connect › Copy** gives it with the real paths of this PC):
+Any other MCP client: add this entry to its MCP config (**MCP Connection › Connect › Copy config** gives it with the real paths of this PC):
 
 ```json
 {
@@ -118,7 +118,7 @@ buttons, order, icons (T3 Space Line of t3lab-revit-api, light / dark with `COLO
 | **Start / Stop** | `T3MCP` | Starts or stops the MCP server. Stopped stays stopped at the next AutoCAD start (`%APPDATA%\T3LabCAD\autostart.off`) until you press Start (`T3MCPSTART` / `T3MCPSTOP` also work) |
 | **Agent Cursors** | `T3CURSORS` | Shows or hides the AI activity palette (starts the server if it is stopped) |
 | **Connect AI** | `T3MCPCONNECT` | Adds AutoCAD to every AI app on this PC, or *Check* only checks. Runs `register_mcp.py` (the same as Revit's) in a console window |
-| **Status** · **Settings** · **Reload** | `T3MCPSTATUS` · `T3MCPSETTINGS` · `T3MCPRELOAD` | Port, tools, calls, queue, Agent Cursors, log · [MCP Settings](#mcp-settings) · loads `T3LabCAD.Core.dll` again after an update |
+| **Status** · **MCP Connection** · **Reload** | `T3MCPSTATUS` · `T3MCPSETTINGS` · `T3MCPRELOAD` | Port, tools, calls, queue, Agent Cursors, log · [MCP Connection](#mcp-connection) · loads `T3LabCAD.Core.dll` again after an update |
 
 | Part | Role |
 |---|---|
@@ -130,20 +130,20 @@ buttons, order, icons (T3 Space Line of t3lab-revit-api, light / dark with `COLO
 
 14 write tools (`add_entities`, `update_entities`, `delete_entities`, `transform_entities`, `explode_entities`, `create_block`, `edit_geometry`, `replace_text`, `sync_block_attributes`, `set_layer`, `delete_layer`, `set_group`, `entity_data`, `purge`) take `dry_run=true`: the add-in runs the call for real in its own transaction, reads the entities it created, changed or erased, then **aborts** the transaction, so the drawing does not change. The answer has `changes` (each row: `id` = handle, `field`, `before`, `after`), `warnings`, `errors`, `can_apply` and a `preview_token`. Call the same tool again with the same arguments plus `preview_token` to apply exactly that change: once, within 15 minutes, as one Undo step, with `verify` (each row read again). If the drawing or the arguments changed since the preview, the call is refused with `stale_preview` (nothing ran). Other write tools given `dry_run` / `preview_token` answer `dry_run_unsupported`. The bridge sends these two arguments only to an add-in whose `health` lists `"dry_run"` in `capabilities`. Details: [docs/review-before-apply.md](docs/review-before-apply.md).
 
-## MCP Settings
+## MCP Connection
 
-A small window, the same file in all five T3Lab MCPs (`bridge/t3lab_mcp_settings.py`): a short version of MCP Control in T3Lab Lite. Open it from the **Settings** button (Add-ins › T3Lab MCP), the command `T3MCPSETTINGS`, the **Settings** button of the T3Lab Agent Bar, or `python -I "%APPDATA%\T3LabCAD\bridge.py" settings`.
+A small window, the same file in all five T3Lab MCPs (`bridge/t3lab_mcp_settings.py`): a short version of MCP Control in T3Lab Lite. Open it from the **MCP Connection** button (Add-ins › T3Lab MCP; called Settings before), the command `T3MCPSETTINGS`, the **MCP Connection** button of the T3Lab Agent Bar, or `python -I "%APPDATA%\T3LabCAD\bridge.py" settings`.
 
 | Tab | What it does |
 |---|---|
-| **Connect** | One row per AI app found on this PC (Claude Desktop + Claude Code are one *Claude* row) with its state: *Connected* (read back from its file), *Update* (old bridge path, missing Python or no `-I`), *Connect*, *Retry* with the reason. *Connect all* · *Remove all* · *Check again* run `register_mcp.py` and read every file again; your own args, env and other servers are kept, each file is backed up first (newest 3 kept). *Copy config*: the `mcpServers` JSON for other AI apps |
+| **Connect** | One row per AI app found on this PC (Claude Desktop + Claude Code are one *Claude* row) with its state: *Connected* (read back from its file), *Update* (old bridge path, missing Python or no `-I`), *Connect*, *Retry* with the reason. *Connect all* · *Remove all* · *Check again* run `register_mcp.py` and read every file again; your own args, env and other servers are kept, each file is backed up first (newest 3 kept). *Details*: each app's config file(s), its state and what the last run wrote there. *Copy config* (*Show* to read it): the `mcpServers` JSON for other AI apps |
 | **Settings** | What AI apps may do: *Read only* / *Change* / *Everything* (= `--tier` read · trusted · experimental) · blocked tools (`--deny`) · longest wait for a turn (`--queue-wait`) · audit log · start the MCP server with AutoCAD (`autostart.off`) |
 
 Saved in `%APPDATA%\T3LabCAD\settings.json`. Every AI app that uses AutoCAD applies it from its next call: no restart. A `--tier` / `--deny` flag or a `T3LABCAD_*` variable in one AI app's config still wins for that app. No MCP tool can change these settings, only you: the window, or `bridge.py settings set tier=read deny=a,b queue_wait_s=60 audit=off`. The embeddable Python has no tkinter: there the window opens `settings.json` in Notepad instead.
 
 **Theme** (Settings tab; the T3Lab Agent Bar uses it too): *Auto* follows AutoCAD's theme (`COLORTHEME`, followed when you change it), and Night while AutoCAD is closed; *Night* or *Paper* picks one (`bridge.py settings set theme=paper`). The colours are T3 Lattice, the design system of T3Lab Harness. On the cursors, orange marks an AI app from outside T3Lab and cyan marks T3Lab Harness; two agents at once never share a colour.
 
-**Windows on ARM**: the add-in is x64, as AutoCAD is: Windows runs both under emulation. The bridge, MCP Settings and the Agent Bar run on the Python 3 you install, ARM64 included.
+**Windows on ARM**: the add-in is x64, as AutoCAD is: Windows runs both under emulation. The bridge, MCP Connection and the Agent Bar run on the Python 3 you install, ARM64 included.
 
 ## Agent Cursors and the T3Lab Agent Bar
 
@@ -172,7 +172,7 @@ first tool while the palette is off, the command line suggests `T3CURSORS`.
 
 The multi-agent cursor idea comes from [swarm-cursors](https://github.com/thanhtranarch/swarm-cursors) (idea only, no code).
 
-**T3Lab Agent Bar** (`python -I "%APPDATA%\T3LabCAD\bridge.py" bar`) is one window for all five T3Lab MCPs on this PC: every step and every file of every AI app, scrollable, filtered by app, with **Settings** and Pause / Resume. It reads `%APPDATA%\T3Lab*\activity.jsonl` (tool names, file names and times; never argument values). Shared design: [`docs/agent-cursors-ui.md`](docs/agent-cursors-ui.md).
+**T3Lab Agent Bar** (`python -I "%APPDATA%\T3LabCAD\bridge.py" bar`) is one window for all five T3Lab MCPs on this PC: every step and every file of every AI app, scrollable, filtered by app, with **MCP Connection** and Pause / Resume. It reads `%APPDATA%\T3Lab*\activity.jsonl` (tool names, file names and times; never argument values). Shared design: [`docs/agent-cursors-ui.md`](docs/agent-cursors-ui.md).
 
 ## Tools
 
@@ -289,7 +289,7 @@ Everything you can do in AutoCAD also works from a shell (`B` = `python -I "%APP
 | Agent Cursors | Agent Cursors · `T3CURSORS` | `B cursors status\|on\|pause` | `agent_cursors` (status · on · pause) |
 | Turn Agent Cursors off · Resume | buttons on the palette / `T3CURSORS` | — (you only) | — (you only) |
 | Connect AI apps | Connect AI · `T3MCPCONNECT` | `B connect [--check [--json]] [--remove]` | — |
-| MCP Settings | Settings · `T3MCPSETTINGS` | `B settings` (window) · `B settings show` · `B settings set tier=read ...` | — (you only) |
+| MCP Connection | MCP Connection · `T3MCPSETTINGS` | `B settings` (window) · `B settings show` · `B settings set tier=read ...` | — (you only) |
 | Status | Status · `T3MCPSTATUS` | `B status` | `get_status` |
 | Reload the core | Reload · `T3MCPRELOAD` | `B reload` | `reload_addin` |
 | Any tool | — | `B call <tool> --param=value` | the tool itself |
@@ -359,7 +359,7 @@ entry runs this bridge. This holds because of:
 - The add-in listens on `127.0.0.1` only and, from this version, needs a token (wire protocol 1): at start the add-in writes a random token to `%APPDATA%\T3LabCAD\auth_token`, and every request must carry `"auth"`. Without it `health` gives only a short answer (`authorized: false`) and every other method is refused (`-32001`, `unauthorized`). The bridge and T3Lab Harness read this file themselves.
 - Every change is one Undo step in AutoCAD.
 - **Pause** refuses every tool that changes the model or writes files; read tools still run. Only you resume.
-- The tier decides what an AI app may do (MCP Settings); `run_command` needs `experimental`.
+- The tier decides what an AI app may do (MCP Connection); `run_command` needs `experimental`.
 
 - `run_command` refuses AutoLISP (`(`, `!`) and commands that load or run code or start other programs (SHELL, NETLOAD, APPLOAD, SCRIPT, VBARUN…).
 - Write tools are refused while you are in the middle of a command.
@@ -468,7 +468,7 @@ Release: `.github/workflows/release.yml` builds the three series on Ubuntu, runs
 | The AI app does not list the server | Quit the AI app fully and open it again (Claude Desktop: tray icon › Quit). `bridge.py connect --check` shows which apps are connected |
 | `autocad_busy` | Another AI app is using AutoCAD (see `running`), or AutoCAD shows a dialog. Nothing ran; the AI app tries again after `retry_after_s` |
 | `paused_by_user` | You paused AI changes: **Resume** on the Agent Cursors palette |
-| `tier_denied` / `tool_denied` | The tool is above the tier or blocked: **MCP Settings › Settings**, or the flags in that AI app's config |
+| `tier_denied` / `tool_denied` | The tool is above the tier or blocked: **MCP Connection › Settings**, or the flags in that AI app's config |
 | Logs | `%APPDATA%\T3LabCAD\logs\t3labcad.log` |
 
 ## Status
@@ -496,7 +496,7 @@ Planned (not done yet), in order:
 
 | Version | Changes |
 |---|---|
-| 1.1.0 | Default tier `trusted`: `run_command` now needs tier `experimental` (a tier already saved in MCP Settings is kept). Wire protocol 1 (auth token) and review before apply (`dry_run` / `preview_token`). Release workflow: a push to `main` no longer replaces the files of a version that is already published (run the workflow by hand for that). |
+| 1.1.0 | Default tier `trusted`: `run_command` now needs tier `experimental` (a tier already saved in MCP Connection is kept). Wire protocol 1 (auth token) and review before apply (`dry_run` / `preview_token`). Release workflow: a push to `main` no longer replaces the files of a version that is already published (run the workflow by hand for that). |
 | 1.0.0 | First release, version 1.0.0 for every T3Lab MCP (Revit, CAD, SketchUp, Archicad, Tekla); earlier history folded in. AutoCAD / Civil 3D 2022–2027 add-in (**T3Lab MCP** panel on the Add-ins tab), server `t3lab-cad-mcp`, several drawings at once (also opened in the background), fair queue (`autocad_busy`), Agent Cursors (RECENT 30 steps + FILES, scrolling), stdio bridge + CLI, `activity.jsonl` + T3Lab Agent Bar, MCP Settings. |
 
 ## License
