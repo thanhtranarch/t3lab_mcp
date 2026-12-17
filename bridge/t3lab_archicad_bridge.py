@@ -1878,7 +1878,7 @@ Commands
                                 text the shell turns into ? (Vietnamese in PowerShell 5.1, cmd): --json-file, UTF-8
   cursors [status|on|pause]     the T3Lab Agent Bar for Archicad (only the user resumes, on the bar)
   bar                           the T3Lab Agent Bar: every step and file of every T3Lab MCP; Pause / Resume for Archicad
-  connect [--check] [--remove] [--clients=a,b]
+  connect [--check [--json]] [--remove] [--clients=a,b] [--dry-run] [--force]
                                 add Archicad to the AI apps on this PC (or check / remove)
   settings [show | set key=value ...]
                                 MCP Settings: the window (Connect AI apps, what they may do), or show / change the settings:
@@ -2129,20 +2129,31 @@ def cli_help(name):
     return 0
 
 
-def cli_connect(flags):
+def cli_connect(words, flags):
+    """bridge.py connect [--check [--json]] [--remove] [--clients a,b | --clients=a,b] [--dry-run] [--force]: register_mcp.py next
+    to this bridge (installed) or in scripts/ (a checkout). The Python written into the AI apps is the one install.ps1 set up
+    (<data folder>/python) when there is one, else this one: the same entry MCP Settings and the installer write."""
     here = os.path.dirname(os.path.abspath(__file__))
     script = next((p for p in (os.path.join(here, "register_mcp.py"), os.path.join(here, "..", "scripts", "register_mcp.py"))
                    if os.path.isfile(p)), None)
     if script is None:
         print("register_mcp.py is not next to this bridge: install again (README), then run bridge.py connect.")
         return 1
-    cmd = [sys.executable, "-I", script, "--bridge", os.path.abspath(__file__), "--python", sys.executable]
-    if flags.get("check"):
-        cmd.append("--check")
-    if flags.get("remove"):
-        cmd.append("--remove")
-    if isinstance(flags.get("clients"), str):
-        cmd += ["--clients", flags["clients"]]
+    python = sys.executable
+    if python.lower().endswith("pythonw.exe"):
+        python = python[:-11] + "python.exe"          # the AI apps read the bridge's stdout
+    embedded = os.path.join(DATA_DIR, "python", "python.exe")
+    if os.name == "nt" and os.path.isfile(embedded):
+        python = embedded
+    cmd = [sys.executable, "-I", script, "--bridge", os.path.abspath(__file__), "--python", python]
+    for flag in ("check", "remove", "dry-run", "force", "json"):
+        if flags.get(flag) is True:
+            cmd.append("--" + flag)
+    clients = flags.get("clients")
+    if clients is True and words:                     # --clients a,b (a space): the value is the next word
+        clients = words[0]
+    if isinstance(clients, str):
+        cmd += ["--clients", clients]
     return subprocess.call(cmd)
 
 
@@ -2266,7 +2277,7 @@ def cli(argv):
         if command == "bar":
             return cli_bar()
         if command == "connect":
-            return cli_connect(flags)
+            return cli_connect(rest, flags)
         if command == "settings":
             return cli_settings(rest)
         if command == "verify":
@@ -2283,10 +2294,10 @@ def main():
     if "--version" in sys.argv:
         print(BRIDGE_VERSION)
         return
+    if any(not a.startswith("--") for a in sys.argv[1:]):   # a command (connect --check is its own): the command line
+        sys.exit(cli(sys.argv[1:]))
     if "--check" in sys.argv:
         sys.exit(check())
-    if any(not a.startswith("--") for a in sys.argv[1:]):   # a command: the command line, not the MCP server
-        sys.exit(cli(sys.argv[1:]))
     log("bridge {} (ports {}-{}, tier {}, lane {}, queue wait {} s)".format(BRIDGE_VERSION, PORT_MIN, PORT_MAX, TIER, LANE, QUEUE_WAIT_S))
     pool = ThreadPoolExecutor(max_workers=4)
     for raw in sys.stdin.buffer:
