@@ -38,6 +38,9 @@ def fail(msg):
     return {"succeeded": False, "error": {"code": 1, "message": msg}}
 
 
+HIGHLIGHTS = []
+
+
 def answer(cmd, p):
     els = lambda guids: [{"elementId": {"guid": g}} for g in guids]  # noqa: E731
     if cmd == "API.IsAlive":
@@ -112,6 +115,11 @@ def answer(cmd, p):
             return ok({"addOnCommandResponse": {"detailsOfElements": [dict({"type": "Wall", "details": {"height": 3.0}}, **M["details"].get(e["elementId"]["guid"], {})) for e in q["elements"]]}})
         if name == "MockUndoSteps":
             return ok({"addOnCommandResponse": {"undo": M["undo"], "elements": len(M["elements"])}})
+        if name == "HighlightElements":       # highlight_elements and Show on model; MockHighlights reads them back
+            HIGHLIGHTS.append(q)
+            return ok({"addOnCommandResponse": {}})
+        if name == "MockHighlights":
+            return ok({"addOnCommandResponse": {"highlights": HIGHLIGHTS}})
         if name == "PublishPublisherSet":
             return ok({"addOnCommandResponse": {}})
         if name == "ExecuteCommands":

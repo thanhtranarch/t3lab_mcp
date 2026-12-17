@@ -327,7 +327,7 @@ def tool(name, title, description, props=None, required=(), kind="read", action=
     def wrap(handler):
         TOOLS.append({"name": name, "title": title, "description": description + (" [Tapir]" if needs_tapir else ""),
                       "props": props or {}, "required": list(required), "kind": kind, "handler": handler,
-                      "destructive": destructive})
+                      "destructive": destructive, "action": action})
         return handler
     return wrap
 
@@ -583,6 +583,8 @@ def t_select(args):
 @tool("highlight_elements", "Highlight elements", "Show elements in a colour on screen (no model change); empty list clears.",
       props={"guids": GUIDS, "color": L("RGBA 0-255, default orange [234, 104, 12, 255]", "integer")}, action="view", needs_tapir=True)
 def t_highlight(args):
+    with Shown.lock:
+        Shown.gen += 1           # the AI's own highlight stays: no pending Show on model clear takes it away
     guids = list(args.get("guids") or [])
     color = list(args.get("color") or [234, 104, 12, 255])
     tapir("HighlightElements", {"elements": [{"elementId": {"guid": g}} for g in guids],
@@ -1722,6 +1724,72 @@ def refusal(name, dry_run=False):
     return None
 
 
+# --------------------------------------------------------------------------- Show on model (Agent Cursors for Archicad)
+# Archicad has no overlay an add-in-free bridge can draw on, so there is no cursor on the model (docs/agent-cursors-ui.md §8).
+# What it shows instead: after an AI step created or changed elements, those elements light up in the action colour
+# (T3Style: create green, modify blue) for SHOW_HOLD_S, then the highlight clears. Tapir HighlightElements only, no model
+# change, no undo step. Off while show_on_model.off exists in the data folder (the switch on the T3Lab Agent Bar).
+SHOW_ON_MODEL_OFF = os.path.join(DATA_DIR, "show_on_model.off")
+SHOW_HOLD_S = 3.5          # T3Style.BoxHoldS
+SHOW_MAX = 500             # more elements than this: the first SHOW_MAX
+SHOW_COLORS = {"create": [46, 154, 65, 255], "modify": [37, 99, 235, 255]}     # T3 Lattice create / modify
+
+
+class Shown:
+    lock = threading.Lock()
+    gen = 0
+
+
+def show_guids(t, out):
+    """The elements an AI step created or changed, from its result; [] when it shows nothing on the model."""
+    if SHOW_COLORS.get(t.get("action")) is None or not isinstance(out, dict):
+        return []
+    guids = [g for g in list(out.get("created") or []) + list(out.get("changed_guids") or []) if isinstance(g, str) and g]
+    return list(dict.fromkeys(guids))[:SHOW_MAX]
+
+
+def show_on_model(t, out):
+    guids = show_guids(t, out)
+    if not guids or os.path.exists(SHOW_ON_MODEL_OFF):
+        return
+    color = SHOW_COLORS[t["action"]]
+    try:
+        tapir("HighlightElements", {"elements": [{"elementId": {"guid": g}} for g in guids],
+                                    "highlightedColors": [color for _ in guids], "wireframe3D": False})
+    except (ToolError, ArchicadError, Unreachable, OSError, ValueError, socket.timeout) as ex:
+        log("show on model: {}".format(ex))      # never fails the step: the change is done
+        return
+    with Shown.lock:
+        Shown.gen += 1
+        gen = Shown.gen
+    timer = threading.Timer(SHOW_HOLD_S, show_clear, (gen, getattr(Call.local, "port", None) or State.current_port, 0))
+    timer.daemon = True
+    timer.start()
+
+
+def show_clear(gen, port, tries):
+    """Clear the highlight show_on_model set, unless a newer one (or the AI's own highlight_elements) came since."""
+    with Shown.lock:
+        if gen != Shown.gen or not port:
+            return
+    slot = Slot()
+    if not slot.acquire(time.time() + 1.0):
+        if tries < 5:                            # Archicad is busy with the next call: try again shortly
+            timer = threading.Timer(2.0, show_clear, (gen, port, tries + 1))
+            timer.daemon = True
+            timer.start()
+        return
+    try:
+        with Shown.lock:
+            if gen != Shown.gen:
+                return
+        tapir_on(port, "HighlightElements", {"elements": [], "highlightedColors": []}, timeout=5)
+    except (ArchicadError, Unreachable, OSError, ValueError, socket.timeout) as ex:
+        log("show on model, clear: {}".format(ex))
+    finally:
+        slot.release()
+
+
 def run_tool(name, args, pinned, preview=None):
     """preview: None for a plain call, else (dry_run, preview_token) for review before apply (run_preview)."""
     t = HANDLERS[name]
@@ -1740,6 +1808,7 @@ def run_tool(name, args, pinned, preview=None):
         if preview is not None:
             return run_preview(name, args, preview[0], preview[1])
         out = t["handler"](args)
+        show_on_model(t, out)
         return text_result(json.dumps(out, ensure_ascii=False))
     except ToolError as ex:
         text = str(ex)
