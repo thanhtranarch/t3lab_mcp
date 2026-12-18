@@ -99,8 +99,8 @@ Từ trên xuống (cùng thứ tự, cùng chữ ở Revit HUD, AutoCAD palette
 - Quá 512 KB → đổi tên thành `activity.1.jsonl`, ghi file mới. `--audit=0` tắt cả audit lẫn activity.
 - Archicad và Tekla ghi thêm dòng `phase: "narrate"` (goal / tasks) vì không có thanh trong app.
 
-**Cửa sổ** (tkinter, stdlib; cùng kiểu với thanh trong app, §4): header wordmark + `N agents · Working` + nút đóng tròn (chữ `Agent Cursors` chỉ ở thanh
-tiêu đề, kèm icon T3Lab• theo theme; hàng nút neo đáy, thu nhỏ vẫn còn); tab lọc dạng viên thuốc **All · Revit · AutoCAD · SketchUp · Archicad · Tekla**; **card mỗi agent** (thay NOW: dart,
+**Cửa sổ** (tkinter, stdlib; cùng kiểu với thanh trong app, §4): header wordmark + `Agent Cursors` + `N agents · Working` + nút đóng tròn (giữ chữ ở Archicad,
+Tekla, SketchUp; riêng palette AutoCAD chỉ để ở caption; icon T3Lab• theo theme; hàng nút neo đáy, thu nhỏ vẫn còn); tab lọc dạng viên thuốc **All · Revit · AutoCAD · SketchUp · Archicad · Tekla**; **card mỗi agent** (thay NOW: dart,
 trạng thái `Working 8 s` / `Thinking` / `Waiting` / `Paused by you` / `Failed`, `calls · changes · app`, bước đang chạy; `--dump`
 có thêm `cards`); **Recent** (500 bước, 8 dòng hiện, cuộn, giữ vị trí); **Files** (60 file, 5 dòng hiện,
 cuộn; viên `background`, chấm agent; double-click mở thư mục); theme theo MCP Connection (mục Theme ở §3), công tắc Dark ghi đè, công tắc **Show on model** (Archicad, Tekla: file
