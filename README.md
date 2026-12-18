@@ -108,6 +108,12 @@ Any other MCP client: add this entry to its MCP config (**MCP Connection › Con
 Nothing runs inside Archicad: the bridge talks to Archicad's own JSON API. So Pause / Resume, Agent Cursors and MCP Connection
 live on the **T3Lab Agent Bar** (`python -I "%APPDATA%\T3LabArchicad\bridge.py" bar`).
 
+The Agent Bar's footer ends with **MCP Connection** and **Update** (the same Update as the third button of the Revit / AutoCAD
+ribbons and the SketchUp toolbar): a newer release on GitHub asks *Update to X.Y.Z? (installed A.B.C)*, and only on **Yes**
+downloads it (SHA-256 checked) and installs it for your user in a console window. Nothing newer, no release, or offline:
+it nothing to reload: no T3Lab code runs in Archicad and says *You have the latest version (A.B.C).* / *Couldn't check for updates (offline).*
+Command line: `bridge.py update` (asks) or `bridge.py update --check`.
+
 - **One Archicad slot for every bridge on this PC:** one lock file (`%APPDATA%\T3LabArchicad\slot.lock`). A call that cannot
   get the slot within `--queue-wait` (default 45 s; lane `auto` at most 10 s) returns `archicad_busy` with who holds it: it never runs late.
 - **Pause:** while paused (`%APPDATA%\T3LabArchicad\paused`), write tools return `paused_by_user`; read tools still run.
@@ -189,7 +195,8 @@ Everything you can do in Archicad also works from a shell (`B` = `python -I "%AP
 | Resume | Resume on the Agent Bar | — (you only) | — (you only) |
 | Connect AI apps | MCP Connection › Connect | `B connect [--check [--json]] [--remove]` | — |
 | MCP Connection | MCP Connection | `B settings` (window) · `B settings show` · `B settings set tier=read ...` | — (you only) |
-| Status | — | `B status` | `get_status` |
+| Status | MCP Connection › Details | `B status` | `get_status` |
+| Update to the latest version | Update | `B update` (asks) · `B update --check` | — (you only) |
 | Any tool | — | `B call <tool> --param=value` | the tool itself |
 | Check exported files | — | `B verify <file\|folder> --expect=N` | — |
 

@@ -25,6 +25,8 @@ jobs:
         run: python -I tests/test_register.py
       - name: MCP Settings
         run: python -I tests/test_settings.py
+      - name: Update button (version check, refusals, install steps; no network)
+        run: python -I tests/test_update.py
       - name: Host descriptor (t3lab-host.json, read by T3Lab Harness)
         run: python -I tests/test_host_descriptor.py
       - name: Package
@@ -71,3 +73,5 @@ jobs:
         run: python -I tests/test_register.py
       - name: MCP Settings, theme, Agent Bar colours
         run: python -I tests/test_settings.py
+      - name: Update button (version check, refusals, install steps; no network)
+        run: python -I tests/test_update.py

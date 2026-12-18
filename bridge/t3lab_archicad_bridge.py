@@ -14,7 +14,7 @@ Several AI apps share one Archicad: a call takes the Archicad slot (a lock file 
 one that cannot get it within queue_wait_s answers archicad_busy without running. Pause on the T3Lab Agent Bar
 (bridge.py bar) refuses changes (paused_by_user) until Resume: Archicad has no bar of its own.
 
-Command line: `python -I bridge.py help` (status, tools, help, call, cursors, bar, connect, verify).
+Command line: `python -I bridge.py help` (status, tools, help, call, cursors, bar, connect, update, verify).
 
 Options (flag or environment variable), for the MCP client config:
     --agent=<name>    T3LABARCHICAD_AGENT         name on the Agent Bar (default: the app's clientInfo)
@@ -1883,6 +1883,9 @@ Commands
   settings [show | set key=value ...]
                                 MCP Connection: the window (Connect AI apps, what they may do), or show / change the settings:
                                 tier=read|trusted|experimental deny=a,b queue_wait_s=45 audit=on|off (paused, autostart)
+  update [--check] [--installed=X.Y.Z]
+                                the Update button: a newer release on GitHub? --check prints it as JSON; without it, asks
+                                before it downloads and installs anything
   verify <file|folder|glob>... [--ext=pdf,dwg] [--since=minutes] [--expect=N]
                                 exported files exist, are not empty and start like their format
 
@@ -1894,7 +1897,7 @@ Options
 Exit codes: 0 done, 1 the tool or Archicad refused or failed (error_code in the output), 2 wrong command or arguments (nothing ran).
 """
 
-CLI_COMMANDS = ("status", "tools", "help", "call", "cursors", "bar", "connect", "settings", "verify")
+CLI_COMMANDS = ("status", "tools", "help", "call", "cursors", "bar", "connect", "settings", "update", "verify")
 CLI_GLOBAL = {"agent", "tier", "deny", "lane", "queue-wait", "audit", "port", "document", "out", "pick", "json", "json-file",
               "check", "remove", "clients", "ext", "since", "expect"}
 
@@ -2172,6 +2175,18 @@ def cli_bar():
     return 0
 
 
+def cli_update(args):
+    """bridge.py update [--check] [--installed=X.Y.Z]: the Update button from a shell (t3lab_update.py next to this file).
+    --check prints the newest release and what a Yes would do, as JSON; without it, asks in the terminal before anything is
+    downloaded or installed. The user's own switch: no MCP tool updates the add-in."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    script = os.path.join(here, "t3lab_update.py")
+    if not os.path.isfile(script):
+        print("t3lab_update.py is not next to this bridge: install again (README).")
+        return 1
+    return subprocess.call([sys.executable, "-I", script, "--host=" + HOST] + list(args))
+
+
 def cli_settings(words):
     """bridge.py settings [show | set key=value ...]: MCP Connection (t3lab_mcp_settings.py next to this file). The user's own
     switch: no MCP tool changes it."""
@@ -2278,6 +2293,8 @@ def cli(argv):
             return cli_bar()
         if command == "connect":
             return cli_connect(rest, flags)
+        if command == "update":
+            return cli_update(argv[argv.index("update") + 1:])
         if command == "settings":
             return cli_settings(rest)
         if command == "verify":
