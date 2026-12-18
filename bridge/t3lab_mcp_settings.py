@@ -671,7 +671,8 @@ def short_path(path, keep=40):
     return path
 
 
-def run(host, tab="connect"):
+def run(host, tab="connect", pending=None):
+    """The window. pending: the Settings edits not saved yet, carried over when a theme pick opens the window again."""
     import tkinter as tk
     from tkinter import font as tkfont
 
@@ -686,8 +687,8 @@ def run(host, tab="connect"):
     P = PALETTES[theme]
     h = HOSTS[host]
     root = tk.Tk()
-    root.title("T3Lab {} {}".format(host, TITLE))
-    root.configure(bg=P["canvas"])
+    root.title("{} {}".format(host, TITLE))   # "AutoCAD MCP Connection": the caption names the window once
+    root.configure(bg=P["s1"])
     if os.name == "nt":
         try:   # Windows 11: rounded window corners and a title bar in the window's theme (Windows 10 ignores both)
             import ctypes
@@ -717,8 +718,14 @@ def run(host, tab="connect"):
                 jobs.get_nowait()()
         except queue.Empty:
             pass
-        root.after(40, poll)
-    root.after(40, poll)
+        state["poll"] = root.after(40, poll)
+    state["poll"] = root.after(40, poll)
+
+    def reopen():
+        """Close for a new look: the window opens again (run's caller) once this one is gone; no poll left behind."""
+        state["reopen"] = True
+        root.after_cancel(state["poll"])
+        root.destroy()
 
     def in_ui(fn):
         jobs.put(fn)
@@ -927,26 +934,26 @@ def run(host, tab="connect"):
     def line(parent):
         return tk.Frame(parent, bg=P["line"], height=1)
 
-    # ------------------------------------------------------------------ the tile: header, tabs, page, footer
+    # ------------------------------------------------------------------ the window: header, tabs, page, footer
     try:
-        root.iconphoto(True, tk.PhotoImage(data="".join(LOGO[32])))
+        sizes = ((theme, 16), (theme, 24), ("tile", 32), ("tile", 48))
+        root.iconphoto(True, *[tk.PhotoImage(data="".join(ICON[k])) for k in sizes])
     except tk.TclError:
         pass
-    tile = Box(root, P["s1"], S(14), expand=True)
-    tile.pack(fill="both", expand=True, padx=S(6), pady=S(6))
-    inner = tk.Frame(tile.inner, bg=P["s1"])
-    inner.pack(fill="both", expand=True, padx=S(20) - tile.inset)
+    # one layer: the content sits straight on the window (the window is the frame; a rounded panel inside it read as a
+    # box in a box), and only the cards below are surfaces of their own
+    inner = tk.Frame(root, bg=P["s1"])
+    inner.pack(fill="both", expand=True, padx=S(20))
 
     bridge = bridge_path(host)
     script = register_script(host)
     head = tk.Frame(inner, bg=P["s1"])
-    head.pack(fill="x", pady=(S(16) - tile.inset, S(8)))
+    head.pack(fill="x", pady=(S(16), S(8)))
     mark = photo(WORDMARK.get((theme, nearest((13, 16, 20), 13 * px))) or ())
     if mark is not None:
         tk.Label(head, image=mark, bg=P["s1"], bd=0).pack(side="left")
     else:
         label(head, "T3Lab", F["title"]).pack(side="left")
-    label(head, "{} {}".format(host, TITLE), F["title"]).pack(side="left", padx=(S(8), 0))
     ready = bridge is not None and script is not None
     chip = Box(head, P["s2"], S(12), pad=0)
     chip_row = tk.Frame(chip.inner, bg=P["s2"])
@@ -960,7 +967,7 @@ def run(host, tab="connect"):
     tabbar = tk.Frame(inner, bg=P["s1"])
     tabbar.pack(fill="x", pady=(0, S(12)))
     footer = tk.Frame(inner, bg=P["s1"])
-    footer.pack(side="bottom", fill="x", pady=(S(8), S(14) - tile.inset))
+    footer.pack(side="bottom", fill="x", pady=(S(8), S(16)))
     body = tk.Frame(inner, bg=P["s1"])
     body.pack(fill="both", expand=True)
     pages = {"connect": tk.Frame(body, bg=P["s1"]), "settings": tk.Frame(body, bg=P["s1"])}
@@ -1024,7 +1031,7 @@ def run(host, tab="connect"):
     def fit_height():
         """Taller when what is shown needs more room than the window has (more rows, Details, the config entry)."""
         root.update_idletasks()
-        need = tile.inner.winfo_reqheight() + S(12)
+        need = inner.winfo_reqheight()
         if state.get("sized") and need > root.winfo_height():
             root.geometry("{}x{}".format(root.winfo_width(), need))
 
@@ -1282,12 +1289,13 @@ def run(host, tab="connect"):
     # ------------------------------------------------------------------ Settings
     page = pages["settings"]
     values = load(host)
-    tier_var = tk.StringVar(value=values["tier"])
-    deny_var = tk.StringVar(value=", ".join(values["deny"]))
-    wait_var = tk.StringVar(value=str(values["queue_wait_s"]))
-    audit_var = tk.BooleanVar(value=values["audit"])
-    pause_var = tk.BooleanVar(value=values.get("paused", False))
-    start_var = tk.BooleanVar(value=values.get("autostart", True))
+    kept = pending or {}
+    tier_var = tk.StringVar(value=kept.get("tier", values["tier"]))
+    deny_var = tk.StringVar(value=kept.get("deny", ", ".join(values["deny"])))
+    wait_var = tk.StringVar(value=kept.get("queue_wait_s", str(values["queue_wait_s"])))
+    audit_var = tk.BooleanVar(value=kept.get("audit", values["audit"]))
+    pause_var = tk.BooleanVar(value=kept.get("paused", values.get("paused", False)))
+    start_var = tk.BooleanVar(value=kept.get("autostart", values.get("autostart", True)))
     theme_var = tk.StringVar(value=choice)
 
     access = card(page)
@@ -1364,7 +1372,7 @@ def run(host, tab="connect"):
         Switch(setting_row("Start with {}".format(host), "Start the MCP server when {} opens".format(host)), start_var).pack()
     if h["pause"]:
         Switch(setting_row("Pause AI changes", "Reading still works"), pause_var).pack()
-    Segmented(setting_row("Theme", "This window and the Agent Bar. Auto follows {}, else Night".format(host)),
+    Segmented(setting_row("Theme", "This window and Agent Cursors. Auto follows {}, else Night".format(host)),
               (("auto", "Auto"), ("night", "Night"), ("paper", "Paper")), theme_var).pack()
     label(page, "Each AI app uses these from its next call. An app whose own config sets --tier or --deny keeps that.{}".format(
         "" if h["pause"] else " Pause AI changes from the Agent Cursors bar in {}.".format(host)), F["small"], P["t3"],
@@ -1394,12 +1402,39 @@ def run(host, tab="connect"):
         deny_var.set(", ".join(saved["deny"]))
         wait_var.set(str(saved["queue_wait_s"]))
         if resolve_theme(theme_var.get(), host_theme(host)) != theme:   # the new look: open the window again in it
-            state["reopen"] = True
-            root.destroy()
+            reopen()
             return
         save_line.configure(text="Saved " + time.strftime("%H:%M"), fg=P["t3"])
     save_btn = Pill(sfoot, "Save", save_now, "primary")
     save_btn.pack(side="right")
+
+    def edits():
+        """The Settings edits on screen (not saved yet), to carry over when the window opens again in a new theme."""
+        out = {"tier": tier_var.get(), "deny": deny_var.get(), "queue_wait_s": wait_var.get(), "audit": audit_var.get()}
+        if h["pause"]:
+            out["paused"] = pause_var.get()
+        if h["autostart"]:
+            out["autostart"] = start_var.get()
+        return out
+    baseline = edits() if pending is None else None    # what the window opened with: any other edit is "not saved yet"
+    if pending:
+        save_line.configure(text="Theme saved. Press Save to keep your other changes.", fg=P["t3"])
+
+    def theme_picked(*_):
+        # a theme pick applies at once: it is saved alone (the other edits wait for Save), and when the look changes the
+        # window opens again in it, on Settings, with those edits still on screen; the Agent Bar follows within seconds
+        try:
+            save(host, {"theme": theme_var.get()})
+        except (ValueError, OSError) as ex:
+            save_line.configure(text=str(ex), fg=P["err"])
+            return
+        if resolve_theme(theme_var.get(), host_theme(host)) != theme:
+            now = edits()
+            state["pending"] = now if pending or now != baseline else None
+            root.after_idle(reopen)   # after the other watchers of the pick (the segmented control redraws)
+            return
+        save_line.configure(text="Theme saved " + time.strftime("%H:%M"), fg=P["t3"])
+    theme_var.trace_add("write", theme_picked)
 
     # ------------------------------------------------------------------ tabs
     tabs = {}
@@ -1450,7 +1485,7 @@ def run(host, tab="connect"):
     refresh()
     root.mainloop()
     if state.get("reopen"):
-        run(host, "settings")
+        run(host, "settings", state.get("pending"))
 
 
 def main(argv=None):
@@ -1514,18 +1549,77 @@ def main(argv=None):
 
 
 # --------------------------------------------------------------------------- pictures (PNG, base64)
-# T3Lab logo (t3lab-revit-api lib/GUI/T3Lab_logo.png) for the window's icon
-LOGO = {
-    32: (
-        "iVBORw0KGgoAAAANSUhEUgAAACcAAAAgCAYAAACRpmGNAAACsElEQVR42s2YvWsUURTFf/OhyRrMBvEDRIiVhYUgEoMKKSRgGjWKiBZWSaX/hNYWNiISxEpE"
-        "Wy1TCNooFmolYqeCYiwWdd2w2ZmxOQ8uw+wwszML8+Ays/DmzrnnvnvunfWADWCK5qwYCIBLAP+ApGH2CZj0hbQpa6DrA2AT4G9D2IplPeAAgN8g1iLAA54B"
-        "34AgFJWDER36JvKyKxAY6wvgnt3UhJQOlNIPAukBhMBDYKIEU54qvA8cAX7onBRdnsCcAfYZ1j3grkCGFbLJHuA28HHEczsF/DKsJcBXoCWQns19OMQCYLtx"
-        "ekhnYlMOO8Au7d2W48f5mlAwt/T8liwBbuodYZkUAMwCd4DfqXPyE2in9ub58sTOl9RZ6zr5KJoJd75uiKHERBvpfqMEOMfIVQPMsfbIZLFwqQM8l4OeokzM"
-        "tQw4X6l/recHCrIPzOv5gAxtyVt/BCQsACAPWAzsBo4aP74E963eEZUF51cAlZ40vgPrqZY1C5wclbm6lgtwzRRHLAyrWV3GHxMIP8MckHVVq21fy9LOyGZp"
-        "HODshJFlPbGHqdo2cDldseEY0rZTwpxknFXH4BvJSGjmyRUJfFRGSp4YfUtypMQF+lTy4PpvlvWMVibm/oR9d51pHYixJelZS9csm0y927G3Os6COA1Mm2ae"
-        "Z1lZWgZmXGHUDe5CagTKs/R5jcT8OQfYr7EQpoHFLDEtuVZcqusA53wsAHt1fkbpKIFYPwUcrgucA3LeVHKVj5wAuFZXQfQ1kC6Z7lA1C1eAHVXBBRoUj2tY"
-        "jGsAFwMHgbN+gXRFQ1JlBfliSq/qaIHXi0T5ykTkZGJL4N/p92KFQhj2LbxQZLpoAS8zRLQDHNPex6m2Vod9LlqJbeC+vlE7GnvmzJ79wAtNzV311VGsq/9u"
-        "3gNz/wE6fVRUlHGqlgAAAABJRU5ErkJggg=="
+# The window icon: the T3Lab mark (T3 and the orange dot of the wordmark). 16 / 24 px (the title bar) in the window's ink,
+# 32 / 48 px (taskbar, Alt+Tab) on a dark rounded tile so it shows on any taskbar. Replaces the old black T3 logo.
+ICON = {   # (night | paper | tile, px) -> PNG base64
+    ('night', 16): (
+        "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAABZElEQVR4nNWRv0tbURiGn++YhIqCMbmDtuLiIkJBRDoUQYdiFxcH"
+        "hy6durgpuvk/uAlOhZYu/Qtq6VxKoQiFqjRLfwiC3HNzr1A0xJz7OkgkDcbdd3w45z3P9x2497F6vf5YcpOdULLfZq0i9D3qwFm1"
+        "Wv7UXVCQeClp83+sd5Irg5Y63joCproLXJ6HbclmgWPgVLJZ57QVQvFVCDYBvL220sc7Z/E+rXmf/u1iy96nuffpZ0ml2+65O1ux"
+        "J0ATmPA+e3rriU4D4EEUDY+3mSQDikmS/QKOomj4WbpWLl82Wos5HI7s/vvR0yBJshXv0xdm1pSIgVGt0HfZaH0B3jv4Hq8Ozhd6"
+        "FUj5hplNx3H200xjYLX6UP8o0P5yh1joaSC510DJTN+AqsSbytjFCbAPIGiG3O3d7CBJzp6bBVepVD60WRxnM85pWnIHUTT0FeB4"
+        "nf7S+cBcKITaw53Gn14C9yhXTmWaztox4sEAAAAASUVORK5CYII="
+    ),
+    ('night', 24): (
+        "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAB/UlEQVR4nO2TP2gTYRjGf+9dtK1Nir2ctQUPHQQLiuhUF8FO6iwu"
+        "DiLokAxFOoigg+DUqegiGQVB7KCboKCToEsnFVoURAlITS5N2qY9UHOPQ1JJsNFDOpU+2/u9z/v8GT7YxpaHlUpLBx1H57oRJF6C"
+        "0mY2tqGANR5ms9lit/uU48RHgamuCcyuSwyDJjcO4M4C3Q3M4gXJedGax4AMsAa8bhrwSbIqaJ1jwDjgtBpE3cT/QBjW3oRhVWFY"
+        "fd+ds3ijxVEYVp9Isr9pOondgUpl6TTY7eZk82bxJTPTphiUy+URKZ4BXAAzFTzPW/nXXWID3/cXzPQIWAYaEnfCsDa9aQZmJs8b"
+        "zEdRfRh0tfnGRK1WG2znFSfp+y+DdZMgCKI4tnetJ7fRaIwClPKZk6Vcer4nSq+Vc5nPpfyuswCpJMKVSvWWxGEzfclmvWuuG3+X"
+        "mtkkt//jBD380GNgD4DQfuTMLF0eOJCoQRzbCeC8ZFck7QR3X1uvlYGf/YfWxduQiVKN44kamGkWOAPsrlRqz4DR1iqKouW3O2QZ"
+        "A9H8hL+Rcu1rogaplE0DH1rjODDSNOZmEATRcKFeQtztCIU98O/V5zocy+XFC2ZOAPrm+4P323fFYrGvtzdz0UxHQKtxzNOhIe9V"
+        "x30ufQrTsVjM7S2sPk8SfhtbAL8AiF7KsvhfFlAAAAAASUVORK5CYII="
+    ),
+    ('paper', 16): (
+        "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAABXElEQVR4nNWRP0tbYRSHn/PeGAgGDb3vvSGaLYv0D0iRDsWhuHRx"
+        "cYijk4NuljrZfoZuXYWW0q/QFmeRgrhJMVNtQExuknZSCb7ndOkFFQ109Dc+/M4D5xy495FqtfpEVWeuQtXoZxTpmJlN5ywE+TMY"
+        "dHduCgoh2ArI5jWr6CdVq4As5sw5+wE8vClwoO9A58DaQAd0LoTCG+dkNYqkIcLHf91vI3fxPm15n/y6yuI4XfI+1ThOd+FR8bY5"
+        "N0rqnDwDhiI0vO8//29BlnW2er1kAgigbwF+b1Qq3bXy8ula+TFA4a7hJEmaZm6s1zv8DGkG1KxJlF1c7gEzDjRbLy/cKTCT12Cz"
+        "3vsjEepAazBZqgH5yx3GixEryDZQBLdvRmzGhwf18xPgAMBgGNR9lbyepulLM3NZln3Jmff+qYjMqrrDfr/zHaD9ilLxbHw+FEJr"
+        "6v3F8agb3pP8BRbqdfUeTJQ5AAAAAElFTkSuQmCC"
+    ),
+    ('paper', 24): (
+        "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAACAElEQVR4nO2TP2gUQRTGf2/28ufMXU5hdpPAiRaCgYhoFRvBVGot"
+        "NhYiaHFXBEkhghaClVXQRq4UBDGFdoKCVoI2qVRIUBAlh8Td5UTz50K8nWdxF7hgFhdJFfJV8833vffNY2ZgFzse4vv+Iec4l2oQ"
+        "fQW5gmoyvpWumjxqNBoLafU55+SoCHfSDKpyXcQNi8jU1o6eWSA9wPNYdI6XHT4OFIFV4A2AMfpZ1fwA3fAIMAEYAM/TZlrzv+D7"
+        "wVtrA7U2+JDuGbrR8ajvB087gakwmdOBIAhOq+rtNpP5JGldAnRbAqy1I84xA3gAItQajcbSv+oyB8RxvAg8Bn4Biaretdaf3rYA"
+        "QOM4rPb39w6r6tX2lkyWSqV93aaFKfL/GwCg9Xq9aQzvO9zzvL5RgLBaPBlWCvN9zcJqVCl+Cat7zgLksnS1NrgFMgb6NY7Da0li"
+        "1o1p362IDHyapI/f+gTwARQ9gJqZn5cHD2ad4AToeeAKjPV6nit3aUuDrYHDG827UGzmkuOZJlDVWRE5A+y1NnyuKqMdqZnP97xT"
+        "laK0n+umP5Hz5FumCVqt9WngY5vJBDDSWd+s1+vN4dpyiHKvu0aQh/b+8tymRGuHLqi6/cbwPYqiB91auVzOr62tXxSRI8AKuGdR"
+        "FL3u9kSVwilEjzllbqi28iLL4XexA/AHk/y05dwZ0NoAAAAASUVORK5CYII="
+    ),
+    ('tile', 32): (
+        "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAADCUlEQVR4nMWXT2gTQRTGf7PbrYRE0pA1ShRq0VihvdiThXoVW0Qt"
+        "6EEUD+pFqUdPPfQPtLdGejBSqCAKgmgOiqh4KGJtSxG8VBvU2EOtlaalxoRUs252PNjUSjbaxDb5TsO+efN98828t7uCVfD7/bph"
+        "mJeAw8AewMX6IC4lk0Jwa2Ehdh34kQ2I7MDr9R0TghuAe51I8+GNELJ1fn7+/YqAZfIwoGwweRYxVRWNc3NzU4rf79eXd14qcgBf"
+        "JiPvAqpiGGYbG2+7HRq8Xt8pBThSBnIAhOCMAgTKJQBEg8L6lVoRkJ5SXjxbVNg99HiqcDo32yakUkm+ffuOrm/JiVmWyezs5/8X"
+        "0NHRyaFDzbYJjx8/Ynx8nM7OLtt4fX0dpmmuWYDtEViWzJtgWZJMJpM3LmX+XDsIXfflzWhqOsDg4CAAra2tRCKTOXNaWloIBq8A"
+        "EA7fo729vSAB/7iEv7XZ7ay2di89Pb0ARCKTdHd3F0S+BgH54XQ6CYWu4XA4kFLS1xcknU6XTsDS0hLDw89JpVIADAwM0NzcUjoB"
+        "Ukq6ujppbNxPKBRCVVUuXLj4xxyHCi7t7+vYlmEhIgzDIBqNAlBTsxMhBAJJR4PB8RoTATz9pHJ5vJIflshZoygHzp07Tzgcpr+/"
+        "HwDLsgDQNA1VVWneYXJimRzg4PYMJ3fZ94aiHKiqclNXV08gEMDjqSIQ+PU+SyaTmKZJwG1TMW7Ldq2iHBgbGwOgsnITQ0PPaGtr"
+        "A2Bk5AUAb+O5VkfiauECVtf+6vHo6CjBYB/pdBqHwwHAxMQEvb2/esKTmQpuRyswLbAkPJyu4M6Uvdl/7YSaprF16zYAZmc/rZx1"
+        "Fi6Xi+rqnSSTST5+nM5pVpoiUQV8z+Q6siYBpUDZvwcUIF5G/q8K8Kp8/CKqSClvlk+AvC8AVdd9L4F9pSUXXwxD260AGUXhBBAr"
+        "IbsFnEkkZhYVgFgs9kEI2SQErzeeW3wBcXRhYe4hrPo7Xoam676zwGkQdSA968SaAPEO5APDqLyaSMwsZgM/AfpfDNI8q06AAAAA"
+        "AElFTkSuQmCC"
+    ),
+    ('tile', 48): (
+        "iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAEv0lEQVR4nN2ZS2xUVRjHf+fMowgp06YdxhZMsQ8jgULSaNKFDRhe"
+        "cadAVxZ8hEdcYIhBDBQbIXHhghViIJAYExISQiO4MEYlii5cIEXbxFoao6Gdlpb2th3UdB73HBft3HbsdO5tZ6Z39Le699zvnu//"
+        "ncd3vrkjmIdQKFRvmnq3EOzQmipgFeCdzz7HxIF+IejVWrQnEtGr4+Pj4+kMxb8bQqHQk6bJB6D3pHvuEhEh9MmHDx9+BJizH6QI"
+        "LCsLbROCq6BLl1Sec24qldhlGEYk2WAFMCVefw74XJHmnA6lEs8ng5AwtWymRr7gxQM0SOn9hOnBlwDTa75Ql006XgwGQ68DiOls"
+        "8zOFs2GdMuD3e+ukaRZUtlkIldFoYpcUgu1uK1ksQrBHas1at4VkQb0Egm6ryII1kqUrD/KBT7qtIFv+8wHYLp/KygqktF9lSiUY"
+        "GBgkEAhQXLwyo63WJuHwgHOVGbBVdvPmNwhhf0xorVm37mmOHn2b5uZmW/v6+g3E43FnKjNgu4SciJ9t59zekZkttgHE4zFHHSXt"
+        "JicnbW211mjtqFtbRHn5KsddtbS0cPLku9b9wYMH+e67Wxnf8fn8XL58mU2bNllt7e3XaG1tXYTcOegFZSGlVOrbWs1jOUNbW1uK"
+        "+O7uXzh9+vRC3GYkr2l03759KRt6bGycw4cPE41Gc+YjbwE0NjZy7Ng71r1SiiNH3qS/vz+nfvIWQFNTE17vTJaWUtLW9h5bt27N"
+        "qZ+8BXDmzBlu3LhBJBKhr+8+ADU11Zw9+yEbN27MmZ+8BaCU4sSJ42zfvo2dO3fS2dk55VBK9u8/kDM/ea1ETdNkYmICgI6ODmvk"
+        "GxoaUuykgBfWJHgmqPBJTZfh4dM/PMSU/Wm3ZKV0JDJhXZeWliKEQGvNYx44/9wkzwZnUvKutSYv10peu1XEaDRzEDkP4NSpUwQC"
+        "AQB6e3s5d+4ckHqGeDwe/H4/0WiUV56Kp4hPUrtS8VZ9jNYfizL6y3kATU2bqaysAKCmps4KYPnyFZaNaZrEYlOlx+bHzbmdTLOl"
+        "wv6gzPkmHhsbta6rqqpYvboSr9dLY2Oj1W4YBnq6GFqeYQhXOPjMlvMZuHOng/XrNwDg9/u4fv0zHj3605oVgNu3b1vXvz0S1AXS"
+        "93Vvwn4T53wGLl26iGHMzEJxcXGK+FgsyoUL5637j+9502YbDVz81X4Ksizm5toMDw+zd28Ld+/+NOdZOBzm0KFD9PT0WG1dhocD"
+        "3xfRMzEjJfy34MgPRXwV9thqWlA5vWzZMsrLZ77CDA8/IBab/1dVdXU1tbW1+Hw+BgbCdHZ2YZrzb9qAHzxCY9ikzlnoBQVQgCzs"
+        "90Ah8r8IIPtPA+6RkFoTdltFFgxKIXSX2yqy4L7UWlxzW8ViEUJ8IUKh0ArT1L1Ahe0bhYXS2rNBDg0N/QWizW01i+DK6Ohgd/LI"
+        "E8HgqnateclVSc4ZUSrRYBhGX/Ic0KaZeBXocFGUU+Igmw3D6INZB9nUP99qC/C1W8ocMAJyx8jIg2+TDemqJk9ZWfANIcT7QOYP"
+        "/UuHAq4olTieHPkk85Z9JSUlJV5v0R7Qu4E64AnAn1+dFnFgCPhdCPGlUrJ9dHSwO53hPxj8nKLcvvorAAAAAElFTkSuQmCC"
     ),
 }
 # --- GENERATED by scripts/gen_settings_logos.py: do not edit by hand
