@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- Review before apply and wire protocol 1 without the host: argument hash, drawing change counter, token store
-       (src/T3LabCAD.Core/PreviewTokens.cs) and the auth token (Auth.cs). No AutoCAD API, so it runs anywhere.
+       (src/T3LabCAD.Core/PreviewTokens.cs) the auth token (Auth.cs) and the Agent Cursors label layout (CursorLayout.cs, T3Style.cs). No AutoCAD API, so it runs anywhere.
        From the repo root: dotnet run, project tests/preview_test. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -14,5 +14,7 @@
     <Compile Include="Test.cs" />
     <Compile Include="../../src/T3LabCAD.Core/PreviewTokens.cs" />
     <Compile Include="../../src/T3LabCAD.Core/Auth.cs" />
+    <Compile Include="../../src/T3LabCAD.Core/T3Style.cs" />
+    <Compile Include="../../src/T3LabCAD.Core/CursorLayout.cs" />
   </ItemGroup>
 </Project>

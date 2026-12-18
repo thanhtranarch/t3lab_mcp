@@ -6,6 +6,7 @@ using System;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using System.IO;
+using System.Linq;
 using T3LabCAD.Core;
 
 static class Test
@@ -179,7 +180,61 @@ static class Test
         int closed = FreePort();
         Check(!Auth.OtherInstanceAnswers(closed, closed), "closed port: no other instance");
 
+        CursorLayoutCases();
+
         Console.WriteLine(_fail == 0 ? "all ok" : _fail + " failure(s)");
         return _fail;
     }
+
+    /// <summary>Agent Cursors on the model: CursorLayout.Arrange gives what tests/cursor_layout_cases.json says (the same
+    /// file the Python cursor_layout and the SketchUp T3Style.layout are checked against).</summary>
+    static void CursorLayoutCases()
+    {
+        string path = null;
+        foreach (string start in new[] { Directory.GetCurrentDirectory(), AppContext.BaseDirectory })
+            for (var dir = new DirectoryInfo(start); dir != null && path == null; dir = dir.Parent)
+            {
+                string p = Path.Combine(dir.FullName, "tests", "cursor_layout_cases.json");
+                if (File.Exists(p)) path = p;
+            }
+        Check(path != null, "cursor layout: tests/cursor_layout_cases.json found");
+        if (path == null) return;
+        using (var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path)))
+        {
+            foreach (var c in doc.RootElement.GetProperty("cases").EnumerateArray())
+            {
+                string name = c.GetProperty("name").GetString();
+                double perChar = c.GetProperty("chip_char_px").GetDouble();
+                var items = new List<CursorLayout.Item>();
+                foreach (var g in c.GetProperty("given").EnumerateArray())
+                    items.Add(new CursorLayout.Item
+                    {
+                        Key = g.GetProperty("key").GetString(), Slot = g.GetProperty("slot").GetInt32(),
+                        X = g.GetProperty("x").GetDouble(), Y = g.GetProperty("y").GetDouble(), TargetPx = g.GetProperty("target_px").GetDouble(),
+                        FullW = g.GetProperty("full_w").GetDouble(), NameW = g.GetProperty("name_w").GetDouble(),
+                    });
+                List<CursorLayout.Chip> chips = CursorLayout.Arrange(items, c.GetProperty("view_w").GetDouble(), c.GetProperty("view_h").GetDouble(), t => t.Length * perChar);
+                var want = c.GetProperty("expected");
+                bool ok = true;
+                foreach (var w in want.GetProperty("items").EnumerateArray())
+                {
+                    CursorLayout.Item it = items.FirstOrDefault(i => i.Key == w.GetProperty("key").GetString());
+                    ok &= it != null && it.Level.ToString().ToLowerInvariant() == w.GetProperty("level").GetString()
+                        && it.InChip == w.GetProperty("in_chip").GetBoolean() && it.Group == w.GetProperty("group").GetInt32()
+                        && Near(it.DartDx, w, "dart_dx") && Near(it.DartDy, w, "dart_dy");
+                    if (it != null && !it.InChip) ok &= Near(it.LabelX, w, "label_x") && Near(it.LabelY, w, "label_y") && Near(it.LabelW, w, "label_w");
+                }
+                var wantChips = want.GetProperty("chips").EnumerateArray().ToList();
+                ok &= wantChips.Count == chips.Count;
+                for (int i = 0; ok && i < chips.Count; i++)
+                    ok &= Near(chips[i].X, wantChips[i], "x") && Near(chips[i].Y, wantChips[i], "y") && Near(chips[i].W, wantChips[i], "w")
+                        && chips[i].Text == wantChips[i].GetProperty("text").GetString()
+                        && string.Join(",", chips[i].Keys) == string.Join(",", wantChips[i].GetProperty("keys").EnumerateArray().Select(k => k.GetString()));
+                Check(ok, "cursor layout: " + name);
+            }
+        }
+    }
+
+    static bool Near(double v, System.Text.Json.JsonElement e, string key) =>
+        e.TryGetProperty(key, out var x) && x.ValueKind == System.Text.Json.JsonValueKind.Number && Math.Abs(v - x.GetDouble()) < 0.02;
 }

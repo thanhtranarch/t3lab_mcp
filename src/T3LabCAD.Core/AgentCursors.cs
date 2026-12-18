@@ -358,7 +358,7 @@ namespace T3LabCAD.Core
                 agent.Calls++;
             }
             Refresh();
-            if (ShowOnDrawing) PointerState(agent.Name, CursorOverlay.Mode.Working, step.Caption + "…");
+            if (ShowOnDrawing) PointerState(agent.Name, T3Style.CursorState.Working, step.Caption + "…");
             return step;
         }
 
@@ -408,10 +408,17 @@ namespace T3LabCAD.Core
         }
 
         /// <summary>Retag an agent's pointer that is on the drawing (any thread; never creates one).</summary>
-        static void PointerState(string agent, CursorOverlay.Mode mode, string text) =>
+        /// <summary>The bar's snapshot to the cursors on the drawing: "Waiting for AutoCAD 8 s", "Paused by you" (main thread).</summary>
+        internal static void SyncOverlay(View view)
+        {
+            try { _overlay?.Sync(view); }
+            catch (Exception ex) { Log.Error("agent cursors sync: " + ex.Message); }
+        }
+
+        static void PointerState(string agent, T3Style.CursorState state, string text) =>
             Entry.Main?.Post(() =>
             {
-                try { _overlay?.SetState(agent, mode, text); }
+                try { _overlay?.SetState(agent, state, text); }
                 catch (Exception ex) { Log.Error("agent cursors tag: " + ex.Message); }
             });
 
@@ -511,8 +518,9 @@ namespace T3LabCAD.Core
                 RefreshNow();
                 if (!ShowOnDrawing || agent == null) return;
                 if (step.State == StepState.Ok) ShowOnModel(agent, step);
-                else _overlay?.SetState(agent.Name, CursorOverlay.Mode.Done,
-                    step.State == StepState.Busy ? "waiting for AutoCAD" : step.State == StepState.Refused ? "paused" : "failed");
+                else if (step.State == StepState.Busy) _overlay?.SetState(agent.Name, T3Style.CursorState.Waiting, T3Style.WaitingCaption("AutoCAD", (int)step.Seconds));
+                else if (step.State == StepState.Refused) _overlay?.SetState(agent.Name, T3Style.CursorState.Paused, T3Style.PausedCaption);
+                else _overlay?.SetState(agent.Name, T3Style.CursorState.Failed, T3Style.FailedCaption(step.Error));
             });
         }
 
@@ -536,7 +544,7 @@ namespace T3LabCAD.Core
                 name = agent.Name;
             }
             Refresh();
-            if (done && Enabled && ShowOnDrawing) PointerState(name, CursorOverlay.Mode.Finished, "done");
+            if (done && Enabled && ShowOnDrawing) PointerState(name, T3Style.CursorState.Done, "Plan done");
         }
 
         static string Clip(string s, int max) => s.Length <= max ? s : s.Substring(0, max - 1) + "…";
