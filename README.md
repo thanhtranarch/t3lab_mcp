@@ -19,7 +19,7 @@ AI app ──stdio MCP──> bridge.py (%APPDATA%\T3LabSketchUp) ──TCP 127.
 | Units | mm, m², m³, degrees; entities by persistent id |
 | Tools | 42 (40 in SketchUp, 2 in the bridge) |
 
-Part of the T3Lab MCP family. All five share one bridge design, MCP Connection, the T3Lab Agent Bar and version 1.2.0:
+Part of the T3Lab MCP family. All five share one bridge design, MCP Connection, the T3Lab Agent Bar and version 1.2.1:
 
 | App | Repository | How it reaches the app |
 |---|---|---|
@@ -269,6 +269,7 @@ inside SketchUp. Supported: SketchUp 2021–2026 on Windows.
 | Version | Changes |
 |---|---|
 | 1.2.0 | Settings renamed **MCP Connection**: one Connect press per AI app, with the app's logo and the result of writing its config; rounded window. Ribbon/toolbar: **Agent Cursors**, **MCP Connection**, **Update** (Start / Stop removed: the server starts with the app). **Update** checks GitHub for a newer release and installs it for this user (otherwise reloads the MCP server). Agent Cursors: new cursor look, smoother gestures, labels when zoomed out. |
+| 1.2.1 | Agent Cursors bar keeps its buttons when made smaller; titles shown once (caption only); a theme picked in MCP Connection applies and saves at once, and the in-app bars follow it; new T3Lab caption icon; MCP Connection is one layer (cards only). |
 | 1.1.0 | Default tier `trusted`: `eval_ruby` now needs tier `experimental` (a tier already saved in MCP Connection is kept). Wire protocol 1 and review before apply (`dry_run` / `preview_token`). Release workflow: a push to `main` no longer replaces the files of a version that is already published (run the workflow by hand for that). |
 | 1.0.0 | First release, version 1.0.0 for every T3Lab MCP (Revit, CAD, SketchUp, Archicad, Tekla): Ruby extension with 40 tools, stdio bridge + CLI, fair queue (`sketchup_busy`), Agent Cursors (RECENT + FILES, scrolling), T3Lab Agent Bar, MCP Settings. |
 
