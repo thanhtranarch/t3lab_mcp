@@ -10,7 +10,7 @@
 5. Wire protocol 1: the bridge sends the token from APPDATA/T3LabCAD/auth_token; without it the add-in refuses.
 6. Review before apply: dry_run -> preview_token -> apply once; stale_preview; dry_run_unsupported; the shared argument hash;
    the bridge guard (an add-in 1.0.0 without the capability never receives dry_run / preview_token).
-Uses ports 49900-49902 and a temporary APPDATA so the real cache is not touched.
+Uses three free ports in a row (from 49900) and a temporary APPDATA so the real cache is not touched.
 """
 
 import importlib.util
@@ -25,7 +25,28 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BRIDGE = os.path.join(ROOT, "bridge", "t3lab_cad_bridge.py")
 MOCK = os.path.join(ROOT, "tests", "mock_autocad.py")
-PORT = 49901
+
+
+def free_base(start=49900, tries=300):
+    """The first of three ports in a row this machine lets us bind (Windows reserves ranges for Hyper-V and the like)."""
+    for base in range(start, start + 3 * tries, 3):
+        socks = []
+        try:
+            for p in range(base, base + 3):
+                s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                socks.append(s)
+                s.bind(("127.0.0.1", p))
+            return base
+        except OSError:
+            continue
+        finally:
+            for s in socks:
+                s.close()
+    raise SystemExit("no three free ports from {}".format(start))
+
+
+BASE = free_base()
+PORT = BASE + 1
 
 
 class Client:
@@ -84,7 +105,7 @@ def jb(result):
 def main():
     appdata = tempfile.mkdtemp(prefix="t3labcad_test_")
     # T3Lab (pyRevit) bridge variables must not reach this bridge (own prefix T3LABCAD_)
-    env = dict(os.environ, T3LABCAD_PORT_RANGE="49900-49902", APPDATA=appdata, T3LAB_TIER="read", T3LAB_DENY="get_status", T3LAB_AGENT="pyrevit")
+    env = dict(os.environ, T3LABCAD_PORT_RANGE="{}-{}".format(BASE, BASE + 2), APPDATA=appdata, T3LAB_TIER="read", T3LAB_DENY="get_status", T3LAB_AGENT="pyrevit")
 
     # 1. no AutoCAD
     c = Client(env, "--tier=experimental")
