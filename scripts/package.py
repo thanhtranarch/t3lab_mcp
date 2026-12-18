@@ -3,7 +3,7 @@
     python scripts/package.py
 
 T3LabSketchUp.rbz   the extension (Extension Manager > Install Extension): t3lab_sketchup_mcp.rb + t3lab_sketchup_mcp/
-T3LabSketchUp.zip   T3LabSketchUp.rbz + T3LabSketchUp/bridge.py, t3lab_agent_bar.py, t3lab_mcp_settings.py, tools_snapshot.json, t3lab-host.json, register_mcp.py
+T3LabSketchUp.zip   T3LabSketchUp.rbz + T3LabSketchUp/bridge.py, t3lab_agent_bar.py, t3lab_mcp_settings.py, t3lab_update.py, tools_snapshot.json, t3lab-host.json, register_mcp.py
                     + manifest.json {"name", "version", "rbz", "bridge"} (same shape as T3LabCAD.zip for T3Lab MCP Control)
 Standard library only.
 """
@@ -42,6 +42,7 @@ def build(out_dir=None):
         z.write(os.path.join(ROOT, "bridge", "t3lab_sketchup_bridge.py"), "T3LabSketchUp/bridge.py")
         z.write(os.path.join(ROOT, "bridge", "t3lab_agent_bar.py"), "T3LabSketchUp/t3lab_agent_bar.py")
         z.write(os.path.join(ROOT, "bridge", "t3lab_mcp_settings.py"), "T3LabSketchUp/t3lab_mcp_settings.py")
+        z.write(os.path.join(ROOT, "bridge", "t3lab_update.py"), "T3LabSketchUp/t3lab_update.py")
         z.write(os.path.join(ROOT, "bridge", "tools_snapshot.json"), "T3LabSketchUp/tools_snapshot.json")
         z.write(os.path.join(ROOT, "bridge", "t3lab-host.json"), "T3LabSketchUp/t3lab-host.json")   # host descriptor (T3Lab Harness)
         z.write(os.path.join(ROOT, "scripts", "register_mcp.py"), "T3LabSketchUp/register_mcp.py")
