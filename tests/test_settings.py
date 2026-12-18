@@ -1,4 +1,4 @@
-"""MCP Settings (bridge/t3lab_mcp_settings.py + bridge.py settings), no host app needed. Same file in every T3Lab MCP repo.
+"""MCP Connection, called MCP Settings before (bridge/t3lab_mcp_settings.py + bridge.py settings), no host app needed. Same file in every T3Lab MCP repo.
 
 1. settings set / show: saved in <data folder>/settings.json, wrong values refused (exit 2, nothing saved).
 2. A running bridge applies saved settings from its next call: tier=read hides and refuses changes (tier_denied before the
@@ -7,6 +7,10 @@
 4. The config snippet names this app's server and bridge.
 5. Theme (T3 Lattice): auto follows <data folder>/host_theme, else Night; night / paper by hand; the Agent Bar reads the same,
    gives external AI apps orange and T3Lab Harness cyan, and never one colour to two agents.
+6. Connect rows without the window: Claude Desktop + Code are one row (Connected only when both are set; a partial failure names
+   the file); a row is Connected only after its file is read again; Update keeps the user's args; the footer line; the window
+   title; Details (each app's state, config file and last run).
+7. settings.json keeps keys this version does not know; inf / nan waits are refused.
 Temporary APPDATA and unused ports: the real settings are not touched.
 """
 
@@ -179,6 +183,117 @@ def main():
     check("Agent Bar: three external apps at once, three colours, the first keeps orange",
           len(set(colors.values())) == 3 and colors.get("Claude Code") == bar.EXTERNAL and bar.EXTERNAL not in
           (colors.get("Cursor"), colors.get("ChatGPT")), colors)
+
+    # 6. Connect rows (no window): the merged Claude row, the footer line, write then read again
+    rec = lambda c, st, reason="", found=True: {"client": c, "found": found, "status": st, "reason": reason}
+    both = {"claude-desktop": rec("claude-desktop", "connected"), "claude-code": rec("claude-code", "connected")}
+    v = s.row_view("claude", both)
+    check("Claude row: Connected only when Desktop and Code are both set", v["state"] == "connected" and v["button"] is None, v)
+    half = dict(both, **{"claude-code": rec("claude-code", "stale", "Points to an old bridge path")})
+    v = s.row_view("claude", half)
+    check("Claude row: Desktop set, Code stale -> Update, names which", v["state"] == "update" and v["button"] == "Update" and
+          "Desktop is set" in v["sub"] and "Code points to an old bridge path" in v["sub"], v)
+    after = {"claude-desktop": rec("claude-desktop", "not_connected"), "claude-code": rec("claude-code", "connected")}
+    acted = {"claude-desktop": {"client": "claude-desktop", "status": "skipped", "state": "needs_quit"},
+             "claude-code": {"client": "claude-code", "status": "registered", "state": "connected"}}
+    v = s.row_view("claude", after, acted, "connect")
+    check("Claude row: one file fails -> Failed + Retry, names the file", v["state"] == "failed" and v["button"] == "Retry" and
+          "Code file OK" in v["sub"] and "Desktop file not written" in v["sub"] and "quit Claude Desktop" in v["sub"], v)
+    v = s.row_view("claude", dict(both, **{"claude-code": rec("claude-code", "not_connected")}))
+    check("Claude row: Desktop set, Code not -> Connect, says which", v["state"] == "connect" and v["sub"] == "Desktop is set; Code is not", v)
+    quit_first = {"claude-desktop": rec("claude-desktop", "needs_quit"), "claude-code": rec("claude-code", "not_connected")}
+    v = s.row_view("claude", quit_first)
+    check("Claude row: Claude Desktop open -> asks to quit it first", v["state"] == "connect" and "Quit Claude Desktop" in v["sub"], v)
+    v = s.row_view("cursor", {"cursor": rec("cursor", "not_found", found=False)})
+    check("an app not on this PC: no row (the 'Not on this PC' line)", v["state"] == "missing", v)
+    v = s.row_view("cursor", {"cursor": rec("cursor", "error", "mcp.json is not valid JSON (line 3)")})
+    check("a broken file: Failed + Retry with the reason", v["state"] == "failed" and "not valid JSON" in v["sub"], v)
+    views = {"a": dict(state="connected"), "b": dict(state="failed"), "c": dict(state="connect"), "d": dict(state="missing")}
+    check("footer: counts after Connect all", s.summary(views, ran=True) == "1 connected and checked, 1 failed, 1 not run. Restart the apps to load it.",
+          s.summary(views, ran=True))
+    check("footer: all connected", s.summary({"a": dict(state="connected"), "b": dict(state="connected")}) == "All 2 apps connected")
+    check("footer: nothing found", "Copy config" in s.summary({"a": dict(state="missing")}))
+    check("window title: MCP Connection (the add-in's button has the same name)", s.TITLE == "MCP Connection")
+    recs = {"cursor": {"client": "cursor", "label": "Cursor", "status": "stale", "path": "/h/.cursor/mcp.json",
+                       "reason": "Points to an old bridge path", "files": [{"path": "/h/.cursor/mcp.json", "status": "stale"}]},
+            "codex": {"client": "codex", "label": "Codex (ChatGPT)", "status": "not_found", "path": "/h/.codex/config.toml"}}
+    text = s.details_text(recs, {"cursor": {"client": "cursor", "status": "registered", "detail": ""}})
+    check("Details: state, config file and last run of each app found; an app not on this PC left out",
+          "OLD  Cursor" in text and "old bridge path" in text and "/h/.cursor/mcp.json" in text and "last run: registered" in text
+          and "Codex" not in text, text)
+    check("Details: nothing found says so", s.details_text({}) == "No AI app found on this PC")
+    up = {"bridge": "1.1.0", "tier": "trusted", "queue_wait_s": 45,
+          "instances": [{"port": 48910, "calls": 3, "queue": {"busy": False, "waiting": 1}, "authorized": True}]}
+    text = s.server_text(host, up, appdata)
+    check("Details: the MCP server (the old Status button): port, calls, queue, bridge, log folder",
+          "running - port 48910" in text and "3 calls" in text and "1 waiting" in text and "bridge 1.1.0" in text
+          and os.path.join(appdata, s.HOSTS[host]["folder"], "logs") in text, text)
+    check("Details: a server not running says so", "is not running" in s.server_text(host, {"instances": []}, appdata))
+    check("Details: status not read says so", "not read" in s.server_text(host, None, appdata))
+    status = s.read_server(host)
+    check("read_server: bridge.py status read (no {} running here)".format(host),
+          isinstance(status, dict) and status.get("bridge") and not status.get("instances"), status)
+    check("the Python search finds this one, register_mcp.py is found", s.register_script(host) and
+          os.path.normcase(s._console(sys.executable)) in [os.path.normcase(p) for p in s.find_pythons(host)])
+    check("the tier lines read as sentences", all(s.tier_line(host, t)[:1].isupper() for t in s.TIERS))
+    check("the AI app list names GitHub Copilot", "GitHub Copilot" in s.AI_APPS)
+
+    home = tempfile.mkdtemp(prefix="t3lab-home-")
+    keep_env = {k: os.environ.get(k) for k in ("HOME", "LOCALAPPDATA", "T3LAB_CLAUDE_DESKTOP_RUNNING", "PATH")}
+    os.environ.update(HOME=home, USERPROFILE=home, LOCALAPPDATA=os.path.join(home, "local"), T3LAB_CLAUDE_DESKTOP_RUNNING="0")
+    os.environ["PATH"] = os.path.dirname(sys.executable)   # no claude CLI from this PC
+    try:
+        os.makedirs(os.path.join(home, ".cursor"))
+        view, recs, written, why = s.connect_row(host, "cursor")
+        check("Connect a row: written, then read again from the file", view["state"] == "connected" and view["sub"] == "Written and checked"
+              and recs["cursor"]["status"] == "connected", (view, why))
+        cfg = os.path.join(home, ".cursor", "mcp.json")
+        with open(cfg, "w") as f:
+            json.dump({"mcpServers": {SERVER: {"command": sys.executable, "args": ["-I", "/old/bridge.py", "--tier=read"]},
+                                      "other": {"command": "x"}}}, f)
+        view, recs, written, why = s.connect_row(host, "cursor")
+        check("after Update the file reads back connected", s.row_view("cursor", s.check_clients(host, ["cursor"])[0])["state"] == "connected")
+        with open(cfg) as f:
+            data = json.load(f)
+        check("Update keeps the user's args and other servers", view["state"] == "connected" and
+              data["mcpServers"][SERVER]["args"][-1] == "--tier=read" and "other" in data["mcpServers"], data)
+        with open(cfg, "w") as f:
+            json.dump({"mcpServers": {SERVER: {"command": sys.executable, "args": ["-I", "/old/bridge.py"]}}}, f)
+        before = s.row_view("cursor", s.check_clients(host, ["cursor"])[0])
+        check("Check: a stale entry shows Update", before["state"] == "update" and before["button"] == "Update", before)
+        view = s.connect_row(host, "cursor", before=before["state"])[0]
+        check("Update: 'Updated and checked'", view["sub"] == "Updated and checked", view)
+        view = s.connect_row(host, "cursor", "remove")[0]
+        with open(cfg) as f:
+            left = json.load(f).get("mcpServers", {})
+        check("Remove: read again, the row goes back to Connect", view["state"] == "connect" and view["sub"] == "Removed and checked"
+              and SERVER not in left, (view, left))
+    finally:
+        for k, val in keep_env.items():
+            if val is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = val
+
+    # 7. settings.json: keys this version does not know stay; inf / nan refused
+    path = s.settings_file(host)
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+    data["from_a_newer_version"] = {"x": 1}
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f)
+    s.save(host, {"audit": True})
+    with open(path, encoding="utf-8") as f:
+        check("save keeps keys it does not know", json.load(f).get("from_a_newer_version") == {"x": 1})
+    for bad in ("inf", "nan", "-inf"):
+        try:
+            s.clean({"queue_wait_s": bad})
+            check("clean refuses queue_wait_s=" + bad, False)
+        except ValueError:
+            check("clean refuses queue_wait_s=" + bad, True)
+    code, out = cli(env, "set", "queue_wait_s=inf")
+    check("settings set queue_wait_s=inf: exit 2, no crash", code == 2, out)
+    check("saved_at: the file's time", abs((s.saved_at(host) or 0) - os.path.getmtime(path)) < 1)
 
     print("\n{} failure(s)".format(len(FAILED)))
     return 1 if FAILED else 0

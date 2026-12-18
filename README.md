@@ -21,7 +21,7 @@ AI app ──stdio MCP──> bridge.py (%APPDATA%\T3LabTekla) ──TCP 127.0.0
 | Units | mm, degrees; objects by Tekla id |
 | Tools | 27 (23 in the Tekla agent, 4 in the bridge) |
 
-Part of the T3Lab MCP family. All five share one bridge design, MCP Settings, the T3Lab Agent Bar and version 1.1.0:
+Part of the T3Lab MCP family. All five share one bridge design, MCP Connection, the T3Lab Agent Bar and version 1.1.0:
 
 | App | Repository | How it reaches the app |
 |---|---|---|
@@ -70,10 +70,10 @@ The installer adds the server `t3lab-tekla-mcp` to every AI app it finds on this
 
 To connect again, check or remove later:
 
-- **MCP Settings › Connect** (see [MCP Settings](#mcp-settings))
-- `python -I "%APPDATA%\T3LabTekla\bridge.py" connect [--check] [--remove] [--clients=a,b]`
+- **MCP Connection › Connect** (see [MCP Connection](#mcp-connection))
+- `python -I "%APPDATA%\T3LabTekla\bridge.py" connect [--check [--json]] [--remove] [--clients=a,b] [--dry-run] [--force]`
 
-Any other MCP client: add this entry to its MCP config (**MCP Settings › Connect › Copy** gives it with the real paths of this PC):
+Any other MCP client: add this entry to its MCP config (**MCP Connection › Connect › Copy config** gives it with the real paths of this PC):
 
 ```json
 {
@@ -88,8 +88,14 @@ Any other MCP client: add this entry to its MCP config (**MCP Settings › Conne
 
 ## In Tekla Structures
 
-Tekla has no T3Lab panel: Pause / Resume, Agent Cursors and MCP Settings live on the **T3Lab Agent Bar**
+Tekla has no T3Lab panel: Pause / Resume, Agent Cursors and MCP Connection live on the **T3Lab Agent Bar**
 (`python -I "%APPDATA%\T3LabTekla\bridge.py" bar`).
+
+The Agent Bar's footer ends with **MCP Connection** and **Update** (the same Update as the third button of the Revit / AutoCAD
+ribbons and the SketchUp toolbar): a newer release on GitHub asks *Update to X.Y.Z? (installed A.B.C)*, and only on **Yes**
+downloads it (SHA-256 checked) and installs it for your user in a console window. Nothing newer, no release, or offline:
+it restarts the agent `T3LabTekla.exe` and says *You have the latest version (A.B.C).* / *Couldn't check for updates (offline).*
+Command line: `bridge.py update` (asks) or `bridge.py update --check`.
 
 | Part | File | Notes |
 |---|---|---|
@@ -99,20 +105,20 @@ Tekla has no T3Lab panel: Pause / Resume, Agent Cursors and MCP Settings live on
 | Bridge (MCP stdio) | `bridge/t3lab_tekla_bridge.py` | Starts the installed agents when none answers. `t3lab_narrate` and `agent_cursors` are bridge tools. |
 | Pause | `%APPDATA%\T3LabTekla\paused` | While it exists the agent refuses write tools. |
 
-## MCP Settings
+## MCP Connection
 
-A small window, the same file in all five T3Lab MCPs (`bridge/t3lab_mcp_settings.py`): a short version of MCP Control in T3Lab Lite. Open it from the **Settings** button of the T3Lab Agent Bar (`bridge.py bar`), or `python -I "%APPDATA%\T3LabTekla\bridge.py" settings`.
+A small window, the same file in all five T3Lab MCPs (`bridge/t3lab_mcp_settings.py`): a short version of MCP Control in T3Lab Lite. Open it from the **MCP Connection** button of the T3Lab Agent Bar (`bridge.py bar`), or `python -I "%APPDATA%\T3LabTekla\bridge.py" settings`.
 
 | Tab | What it does |
 |---|---|
-| **Connect** | *Connect all AI apps* · *Check* · *Remove* (runs `bridge.py connect`; the result shows in the window) · the `mcpServers` JSON with *Copy*, for other AI apps |
+| **Connect** | One row per AI app found on this PC (Claude Desktop + Claude Code are one *Claude* row) with its state: *Connected* (read back from its file), *Update* (old bridge path, missing Python or no `-I`), *Connect*, *Retry* with the reason. *Connect all* · *Remove all* · *Check again* run `register_mcp.py` and read every file again; your own args, env and other servers are kept, each file is backed up first (newest 3 kept). *Details*: each app's config file(s), its state and what the last run wrote there. *Copy config* (*Show* to read it): the `mcpServers` JSON for other AI apps |
 | **Settings** | What AI apps may do: *Read only* / *Change* / *Everything* (= `--tier` read · trusted · experimental) · blocked tools (`--deny`) · longest wait for a turn (`--queue-wait`) · audit log · pause AI changes in Tekla Structures (the `paused` file) |
 
 Saved in `%APPDATA%\T3LabTekla\settings.json`. Every AI app that uses Tekla Structures applies it from its next call: no restart. A `--tier` / `--deny` flag or a `T3LABTEKLA_*` variable in one AI app's config still wins for that app. No MCP tool can change these settings, only you: the window, or `bridge.py settings set tier=read deny=a,b queue_wait_s=60 audit=off`. The embeddable Python has no tkinter: there the window opens `settings.json` in Notepad instead.
 
 **Theme** (Settings tab; the T3Lab Agent Bar uses it too): *Auto* follows the app's theme when its add-in reports one; the Tekla agent does not, so Auto draws Night; *Night* or *Paper* picks one (`bridge.py settings set theme=paper`). The colours are T3 Lattice, the design system of T3Lab Harness. On the cursors, orange marks an AI app from outside T3Lab and cyan marks T3Lab Harness; two agents at once never share a colour.
 
-**Windows on ARM**: the agent `T3LabTekla.exe` is built x64, as Tekla Structures is: Windows runs both under emulation. The bridge, MCP Settings and the Agent Bar run on the Python 3 you install, ARM64 included.
+**Windows on ARM**: the agent `T3LabTekla.exe` is built x64, as Tekla Structures is: Windows runs both under emulation. The bridge, MCP Connection and the Agent Bar run on the Python 3 you install, ARM64 included.
 
 ## Agent Cursors and the T3Lab Agent Bar
 
@@ -120,7 +126,7 @@ Tekla has no bar of its own: **Agent Cursors for Tekla is the T3Lab Agent Bar** 
 `agent_cursors` tool). It shows each AI app's goal and tasks (`t3lab_narrate`), every step and every file it touched, and has
 **Pause / Resume** for Tekla.
 
-**T3Lab Agent Bar** (`python -I "%APPDATA%\T3LabTekla\bridge.py" bar`) is one window for all five T3Lab MCPs on this PC: every step and every file of every AI app, scrollable, filtered by app, with **Settings** and Pause / Resume. It reads `%APPDATA%\T3Lab*\activity.jsonl` (tool names, file names and times; never argument values). Shared design: [`docs/agent-cursors-ui.md`](docs/agent-cursors-ui.md).
+**T3Lab Agent Bar** (`python -I "%APPDATA%\T3LabTekla\bridge.py" bar`) is one window for all five T3Lab MCPs on this PC: every step and every file of every AI app, scrollable, filtered by app, with **MCP Connection** and Pause / Resume. It reads `%APPDATA%\T3Lab*\activity.jsonl` (tool names, file names and times; never argument values). Shared design: [`docs/agent-cursors-ui.md`](docs/agent-cursors-ui.md).
 
 ## Tools
 
@@ -153,9 +159,10 @@ Everything you can do in Tekla Structures also works from a shell (`B` = `python
 | Start / stop the agent | — (the bridge starts it; it exits with Tekla) | `B status` says whether Tekla answers | — |
 | Agent Cursors (the Agent Bar) | `B bar` | `B cursors status\|on\|pause` | `agent_cursors` (status · on · pause) |
 | Resume | Resume on the Agent Bar | — (you only) | — (you only) |
-| Connect AI apps | Settings › Connect | `B connect [--check] [--remove]` | — |
-| MCP Settings | Settings | `B settings` (window) · `B settings show` · `B settings set tier=read ...` | — (you only) |
-| Status | — | `B status` | `get_status` |
+| Connect AI apps | MCP Connection › Connect | `B connect [--check [--json]] [--remove]` | — |
+| MCP Connection | MCP Connection | `B settings` (window) · `B settings show` · `B settings set tier=read ...` | — (you only) |
+| Status | MCP Connection › Details | `B status` | `get_status` |
+| Update to the latest version | Update | `B update` (asks) · `B update --check` | — (you only) |
 | Any tool | — | `B call <tool> --param=value` | the tool itself |
 | Check exported files | — | `B verify <file\|folder> --expect=N` | — |
 
@@ -210,7 +217,7 @@ Every T3Lab MCP can run on the same PC, and T3Lab (pyRevit) too. Nothing is shar
 - The agent listens on `127.0.0.1` only.
 - Every change is one Undo step in Tekla Structures (a write tool ends with one `CommitChanges`).
 - **Pause** refuses every tool that changes the model or writes files; read tools still run. Only you resume.
-- The tier decides what an AI app may do (MCP Settings); `run_macro` needs `experimental`.
+- The tier decides what an AI app may do (MCP Connection); `run_macro` needs `experimental`.
 
 - `run_macro` needs the tier `experimental` and an AI app with a person watching.
 - The agent ships the Tekla Open API DLLs from NuGet (Trimble): check the Tekla Open API terms before a wide release.
@@ -247,8 +254,8 @@ code: [`AGENTS.md`](AGENTS.md).
 | The AI app says Tekla Structures is not reachable | Open a model in Tekla Structures 2023–2026. `bridge.py status` starts the installed agents and lists the ones that answer |
 | The AI app does not list the server | Quit the AI app fully and open it again (Claude Desktop: tray icon › Quit). `bridge.py connect --check` shows which apps are connected |
 | `tekla_busy` | Another AI app is using Tekla Structures (see `running`), or Tekla shows a dialog. Nothing ran; the AI app tries again after `retry_after_s` |
-| `paused_by_user` | You paused AI changes: **Resume** on the T3Lab Agent Bar (or MCP Settings › Settings) |
-| `tier_denied` / `tool_denied` | The tool is above the tier or blocked: **MCP Settings › Settings**, or the flags in that AI app's config |
+| `paused_by_user` | You paused AI changes: **Resume** on the T3Lab Agent Bar (or MCP Connection › Settings) |
+| `tier_denied` / `tool_denied` | The tool is above the tier or blocked: **MCP Connection › Settings**, or the flags in that AI app's config |
 | Logs | `%APPDATA%\T3LabTekla\logs\t3labtekla.log` (the agent) |
 
 ## Status
@@ -260,7 +267,7 @@ agent (`tests/mock_tekla.py`), not inside Tekla.
 
 | Version | Changes |
 |---|---|
-| 1.1.0 | Default tier `trusted`: `run_macro` now needs tier `experimental` (a tier already saved in MCP Settings is kept). Review before apply (`dry_run` / `preview_token`), wire token, commit on error. Release workflow: a push to `main` no longer replaces the files of a version that is already published (run the workflow by hand for that). |
+| 1.1.0 | Default tier `trusted`: `run_macro` now needs tier `experimental` (a tier already saved in MCP Connection is kept). Review before apply (`dry_run` / `preview_token`), wire token, commit on error. Release workflow: a push to `main` no longer replaces the files of a version that is already published (run the workflow by hand for that). |
 | 1.0.0 | First release, version 1.0.0 for every T3Lab MCP (Revit, CAD, SketchUp, Archicad, Tekla): Tekla Open API agent (Tekla Structures 2023–2026) with 23 tools, stdio bridge + CLI, fair queue (`tekla_busy`), Pause on the T3Lab Agent Bar, MCP Settings. |
 
 ## License
