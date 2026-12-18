@@ -91,6 +91,12 @@ Any other MCP client: add this entry to its MCP config (**MCP Connection › Con
 Tekla has no T3Lab panel: Pause / Resume, Agent Cursors and MCP Connection live on the **T3Lab Agent Bar**
 (`python -I "%APPDATA%\T3LabTekla\bridge.py" bar`).
 
+The Agent Bar's footer ends with **MCP Connection** and **Update** (the same Update as the third button of the Revit / AutoCAD
+ribbons and the SketchUp toolbar): a newer release on GitHub asks *Update to X.Y.Z? (installed A.B.C)*, and only on **Yes**
+downloads it (SHA-256 checked) and installs it for your user in a console window. Nothing newer, no release, or offline:
+it restarts the agent `T3LabTekla.exe` and says *You have the latest version (A.B.C).* / *Couldn't check for updates (offline).*
+Command line: `bridge.py update` (asks) or `bridge.py update --check`.
+
 | Part | File | Notes |
 |---|---|---|
 | Agent | `src/T3LabTekla.Agent/` | `T3LabTekla.exe`, .NET Framework 4.8, connects with `new Model()`. TCP 127.0.0.1:48930–48938, one JSON object per line (the same wire as the Revit / CAD / SketchUp MCPs). One mutex per Tekla version. |
@@ -155,7 +161,8 @@ Everything you can do in Tekla Structures also works from a shell (`B` = `python
 | Resume | Resume on the Agent Bar | — (you only) | — (you only) |
 | Connect AI apps | MCP Connection › Connect | `B connect [--check [--json]] [--remove]` | — |
 | MCP Connection | MCP Connection | `B settings` (window) · `B settings show` · `B settings set tier=read ...` | — (you only) |
-| Status | — | `B status` | `get_status` |
+| Status | MCP Connection › Details | `B status` | `get_status` |
+| Update to the latest version | Update | `B update` (asks) · `B update --check` | — (you only) |
 | Any tool | — | `B call <tool> --param=value` | the tool itself |
 | Check exported files | — | `B verify <file\|folder> --expect=N` | — |
 
