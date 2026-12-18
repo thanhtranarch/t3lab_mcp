@@ -688,6 +688,16 @@ def run(host, tab="connect"):
     root = tk.Tk()
     root.title("T3Lab {} {}".format(host, TITLE))
     root.configure(bg=P["canvas"])
+    if os.name == "nt":
+        try:   # Windows 11: rounded window corners and a title bar in the window's theme (Windows 10 ignores both)
+            import ctypes
+            root.update_idletasks()
+            hwnd = int(root.wm_frame(), 16)
+            for attr, value in ((33, 2), (20, 1 if theme == "night" else 0)):   # DWMWA_WINDOW_CORNER_PREFERENCE=ROUND, DARK_MODE
+                v = ctypes.c_int(value)
+                ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, attr, ctypes.byref(v), ctypes.sizeof(v))
+        except (ImportError, AttributeError, OSError, ValueError, tk.TclError):
+            pass
     families = set(tkfont.families(root))
     ui = next((f for f in ("Inter", "Segoe UI Variable Text", "Segoe UI", "Helvetica Neue", "DejaVu Sans") if f in families), "TkDefaultFont")
     mono = next((f for f in ("Cascadia Mono", "Consolas", "JetBrains Mono", "Menlo", "DejaVu Sans Mono") if f in families), "TkFixedFont")
@@ -721,15 +731,26 @@ def run(host, tab="connect"):
         r = max(0, min(r, (x2 - x1) / 2.0, (y2 - y1) / 2.0))
         if r < 1:
             return c.create_rectangle(x1, y1, x2, y2, fill=fill, outline=outline or fill, tags=tag)
-        pts = (x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y2 - r, x2, y2, x2 - r, y2, x1 + r, y2, x1, y2, x1, y2 - r,
-               x1, y1 + r, x1, y1)
-        return c.create_polygon(pts, smooth=True, splinesteps=24, fill=fill, outline=outline or fill, tags=tag)
+        # The corners are real quarter circles (a smoothed polygon cuts them at half the radius, so they read as square).
+        n = max(4, int(r))
+        pts = []
+        for cx, cy, a0 in ((x2 - r, y1 + r, -90), (x2 - r, y2 - r, 0), (x1 + r, y2 - r, 90), (x1 + r, y1 + r, 180)):
+            for k in range(n + 1):
+                a = math.radians(a0 + 90.0 * k / n)
+                pts.extend((cx + r * math.cos(a), cy + r * math.sin(a)))
+        return c.create_polygon(pts, fill=fill, outline=outline or fill, tags=tag)
 
     class Box(tk.Canvas):
-        """A rounded, solid surface. expand: it fills what it is given; else it is as tall as what is inside."""
+        """A rounded, solid surface. expand: it fills what it is given; else it is as tall as what is inside.
+
+        The frame that holds the widgets is square, so it sits inset (by inset) from the edge: were it flush,
+        it would paint over the rounded corners. Callers take inset off their own padding."""
 
         def __init__(self, parent, fill, r, pad=0, expand=False, outline=""):
             tk.Canvas.__init__(self, parent, bg=parent["bg"], highlightthickness=0, bd=0, width=1, height=1)
+            self.inset = int(math.ceil(r * 0.3)) + 1 if r >= 2 else 0   # 0.3 r: past the corner arc on the diagonal
+            pad = max(pad, self.inset)
+            self.configure(width=2 * pad + 2, height=2 * pad + 2)   # Tk maps (and so sizes) only a window it can show
             self.fill, self.r, self.pad, self.expand, self.outline = fill, r, pad, expand, outline
             self.inner = tk.Frame(self, bg=fill)
             self.win = self.create_window(pad, pad, window=self.inner, anchor="nw")
@@ -914,12 +935,12 @@ def run(host, tab="connect"):
     tile = Box(root, P["s1"], S(14), expand=True)
     tile.pack(fill="both", expand=True, padx=S(6), pady=S(6))
     inner = tk.Frame(tile.inner, bg=P["s1"])
-    inner.pack(fill="both", expand=True, padx=S(20))
+    inner.pack(fill="both", expand=True, padx=S(20) - tile.inset)
 
     bridge = bridge_path(host)
     script = register_script(host)
     head = tk.Frame(inner, bg=P["s1"])
-    head.pack(fill="x", pady=(S(16), S(8)))
+    head.pack(fill="x", pady=(S(16) - tile.inset, S(8)))
     mark = photo(WORDMARK.get((theme, nearest((13, 16, 20), 13 * px))) or ())
     if mark is not None:
         tk.Label(head, image=mark, bg=P["s1"], bd=0).pack(side="left")
@@ -929,7 +950,7 @@ def run(host, tab="connect"):
     ready = bridge is not None and script is not None
     chip = Box(head, P["s2"], S(12), pad=0)
     chip_row = tk.Frame(chip.inner, bg=P["s2"])
-    chip_row.pack(padx=S(10), pady=S(4))
+    chip_row.pack(padx=S(10) - chip.inset, pady=max(0, S(4) - chip.inset))
     dot(chip_row, P["ok"] if ready else P["err"]).pack(side="left", padx=(0, S(6)))
     label(chip_row, "Bridge ready" if ready else "Bridge not installed", F["small"], P["t2"]).pack(side="left")
     chip_row.update_idletasks()
@@ -939,7 +960,7 @@ def run(host, tab="connect"):
     tabbar = tk.Frame(inner, bg=P["s1"])
     tabbar.pack(fill="x", pady=(0, S(12)))
     footer = tk.Frame(inner, bg=P["s1"])
-    footer.pack(side="bottom", fill="x", pady=(S(8), S(14)))
+    footer.pack(side="bottom", fill="x", pady=(S(8), S(14) - tile.inset))
     body = tk.Frame(inner, bg=P["s1"])
     body.pack(fill="both", expand=True)
     pages = {"connect": tk.Frame(body, bg=P["s1"]), "settings": tk.Frame(body, bg=P["s1"])}
@@ -949,7 +970,7 @@ def run(host, tab="connect"):
         b = Box(parent, P["s2"], S(10))
         b.pack(fill="x", pady=pady)
         content = tk.Frame(b.inner, bg=P["s2"])
-        content.pack(fill="x", padx=S(12), pady=(S(12), S(10)))
+        content.pack(fill="x", padx=S(12) - b.inset, pady=(S(12) - b.inset, S(10) - b.inset))
         return content
 
     def card_head(parent, title, sub):
@@ -979,7 +1000,8 @@ def run(host, tab="connect"):
         """Read-only mono text on s3 (selectable, scrolls with the wheel): the Details and the config entry."""
         box = Box(parent, P["s3"], S(8))
         text = tk.Text(box.inner, height=lines, wrap="word", font=F["mono"], relief="flat", bd=0, bg=P["s3"], fg=P["t2"],
-                       padx=S(10), pady=S(8), highlightthickness=0, selectbackground=P["select"], selectforeground=P["text"],
+                       padx=S(10) - box.inset, pady=S(8) - box.inset, highlightthickness=0, selectbackground=P["select"],
+                       selectforeground=P["text"],
                        insertbackground=P["s3"], cursor="arrow")
         text.pack(fill="x")
         text.configure(state="disabled")
@@ -1029,7 +1051,7 @@ def run(host, tab="connect"):
         if busy:
             box = Box(wdg["right"], P["s3"], S(14))
             rowf = tk.Frame(box.inner, bg=P["s3"])
-            rowf.pack(padx=S(14), pady=S(5))
+            rowf.pack(padx=S(14) - box.inset, pady=max(0, S(5) - box.inset))
             if busy == "writing":
                 Spinner(rowf).pack(side="left", padx=(0, S(6)))
             label(rowf, "Writing\u2026" if busy == "writing" else "Waiting", F["btn2"], P["t3"]).pack(side="left")
@@ -1293,7 +1315,7 @@ def run(host, tab="connect"):
         """A text box on s3 (no border); the focus colour around it while typing."""
         box = Box(parent, P["s3"], S(7))
         rowf = tk.Frame(box.inner, bg=P["s3"])
-        rowf.pack(fill="x", padx=S(10), pady=S(5))
+        rowf.pack(fill="x", padx=S(10) - box.inset, pady=max(0, S(5) - box.inset))
         entry = tk.Entry(rowf, textvariable=var, width=width, justify=justify, font=F["small"], relief="flat", bd=0,
                          bg=P["s3"], fg=P["text"], insertbackground=P["text"], highlightthickness=0,
                          selectbackground=P["select"], selectforeground=P["text"])
