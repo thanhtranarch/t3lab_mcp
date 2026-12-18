@@ -680,7 +680,7 @@ namespace T3LabRevit.Core
                 string active = Entry.ActiveDocument ?? "";
                 var v = new View
                 {
-                    Paused = Paused, ShowOnModel = ShowOnModel, Follow = Follow, Dark = Entry.DarkTheme,
+                    Paused = Paused, ShowOnModel = ShowOnModel, Follow = Follow, Dark = T3Style.BarDark(Log.DataDir, Entry.DarkTheme),
                     Touched = Touched.TryGetValue(active, out HashSet<long> set) ? set.Count : 0,
                 };
                 foreach (AgentInfo a in AllAgents().OrderByDescending(x => x.LastSeen))

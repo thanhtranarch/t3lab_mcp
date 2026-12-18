@@ -474,6 +474,13 @@ namespace T3LabRevit.Core
                     _overlay?.Sync(_view);   // the cursors say the same: "Waiting for Revit 8 s", "Paused by you"
                 }
                 else if (++_idleTicks % 10 == 0 && (_view.Feed.Count > 0 || _view.Files.Count > 0 || _view.Agents.Any(a => a.LastEnd.HasValue))) Render();   // "3 min ago"
+                // a theme picked in MCP Connection (Night / Paper / Auto) or in Revit: the bar follows within seconds
+                if (_idleTicks % 4 == 0 && T3Style.BarDark(Log.DataDir, Entry.DarkTheme) != _view.Dark)
+                {
+                    try { _view = AgentCursors.Snapshot(); }
+                    catch (Exception ex) { Log.Error("agent cursors snapshot: " + ex.Message); }
+                    Render();
+                }
             }
 
             public void SetView(AgentCursors.View view)
