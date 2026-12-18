@@ -50,6 +50,10 @@ t3lab-revit-api (pyRevit, server `t3lab-revit`, cổng 48884–48894, `%APPDATA%
 
 Từ trên xuống (cùng thứ tự, cùng chữ ở Revit HUD, AutoCAD palette, SketchUp dialog):
 
+Khung: HUD Revit là cửa sổ WPF trong suốt, Windows không vẽ viền hay bóng, nên thẻ tự có viền 1 px (`#D9D9DE` Paper,
+`#34343A` Night), bo 12 và bóng mờ (blur 16, lệch 3 px xuống). Palette AutoCAD, dialog SketchUp và T3Lab Agent Bar
+dùng khung của app / Windows.
+
 1. **Header**: chữ T3Lab (wordmark, chấm cam là chỗ cam duy nhất) · `Agent Cursors` · nút đóng tròn xám.
 2. **Card mỗi agent** (tối đa 3; thẻ đặc, không viền, bo 10): dart màu agent, tên, chấm + trạng thái (`Working 8 s`,
    `Thinking ···`, `Waiting for Revit`, `In line · 1 ahead`, `Paused by you`, `Idle`), goal, `Step 2 of 4` + `12 calls · 4 changes`,
