@@ -62,7 +62,7 @@ namespace T3LabCAD.Core
             Log.Info($"started v{Version} on 127.0.0.1:{server.Port}, {Registry.Count} tools, pid {Process.GetCurrentProcess().Id}");
         }
 
-        /// <summary>AutoCAD's theme (COLORTHEME 0 = dark) for MCP Settings and the Agent Bar, whose theme auto follows it.</summary>
+        /// <summary>AutoCAD's theme (COLORTHEME 0 = dark) for MCP Connection and the Agent Bar, whose theme auto follows it.</summary>
         static void WriteTheme()
         {
             bool dark;
@@ -112,7 +112,7 @@ namespace T3LabCAD.Core
         /// <summary>Same lines as T3Lab Revit MCP's Status.</summary>
         public static string Status()
         {
-            if (_server == null) return $"T3Lab CAD MCP v{Version}: stopped (Start / Stop on the Add-ins tab, or T3MCP, starts it).";
+            if (_server == null) return $"T3Lab CAD MCP v{Version}: stopped (Update on the Add-ins tab, or T3MCPSTART, starts it).";
             string last = string.IsNullOrEmpty(LastCall) ? "none" : LastCall;
             var q = Queue.Status();
             string queue = (bool)q["busy"] ? $"busy ({q["tool"]}), {q["waiting"]} waiting" : "free";
@@ -125,7 +125,7 @@ namespace T3LabCAD.Core
         /// <summary>T3CURSORS (Loader command / ribbon): turn Agent Cursors on or off. Main thread; returns the message to show.</summary>
         public static string ToggleAgentCursors()
         {
-            if (_server == null) return "T3Lab CAD MCP is stopped (press Start first).";
+            if (_server == null) return "T3Lab CAD MCP is stopped (press Update to start it).";
             return AgentCursors.Toggle();
         }
 
