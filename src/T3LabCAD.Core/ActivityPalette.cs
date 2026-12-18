@@ -38,8 +38,21 @@ namespace T3LabCAD.Core
                 DockEnabled = DockSides.Left | DockSides.Right,
             };
             _set.Add("Activity", _view);
+            SetIcon(ActivityView.Dark());
+            _view.ThemeChanged += SetIcon;
             _set.StateChanged += OnStateChanged;
             _set.Visible = true;
+        }
+
+        /// <summary>The T3Lab mark (T3 and the orange dot) as the palette's icon, in the bar's ink; replaces the old black T3.</summary>
+        void SetIcon(bool dark)
+        {
+            try
+            {
+                using (var s = typeof(ActivityPalette).Assembly.GetManifestResourceStream("T3LabCAD.t3lab-" + (dark ? "night" : "paper") + ".ico"))
+                    if (s != null && !_disposed) _set.Icon = new Icon(s);
+            }
+            catch (Exception ex) { Log.Error("agent cursors icon: " + ex.Message); }
         }
 
         void OnStateChanged(object sender, PaletteSetStateEventArgs e)
@@ -125,8 +138,18 @@ namespace T3LabCAD.Core
             protected override void OnLayout(LayoutEventArgs e)
             {
                 base.OnLayout(e);
-                int pad = S(12), gap = S(6), width = ClientSize.Width - 2 * pad;
-                if (width <= 0) return;
+                Arrange(ClientSize.Width, true);
+            }
+
+            /// <summary>
+            /// The height the footer needs at this width; with apply it also places the switches and buttons. The bar sets
+            /// that height before it lays out the canvas, so the footer never grows past the bottom edge (it used to set its
+            /// own Height inside its own layout, after the dock pass, and a narrower bar cut off the second row of buttons).
+            /// </summary>
+            public int Arrange(int clientWidth, bool apply)
+            {
+                int pad = S(12), gap = S(6), width = clientWidth - 2 * pad;
+                if (width <= 0) return Height;
                 int x = pad, y = S(6), line = 0;
                 var buttons = new List<Button>();
                 foreach (Control c in Controls)
@@ -139,7 +162,7 @@ namespace T3LabCAD.Core
                         y += line + gap;
                         line = 0;
                     }
-                    c.SetBounds(x, y, size.Width, size.Height);
+                    if (apply) c.SetBounds(x, y, size.Width, size.Height);
                     x += size.Width + S(14);
                     line = Math.Max(line, size.Height);
                 }
@@ -157,13 +180,12 @@ namespace T3LabCAD.Core
                         int col = i % cols, row = i / cols;
                         // the last column takes the pixels the division left over, so the right edges line up
                         int bw = col == cols - 1 ? pad + width - (pad + col * (w + gap)) : w;
-                        buttons[i].SetBounds(pad + col * (w + gap), y + row * (h + gap), bw, h);
+                        if (apply) buttons[i].SetBounds(pad + col * (w + gap), y + row * (h + gap), bw, h);
                     }
                     int rows = (buttons.Count + cols - 1) / cols;
                     y += rows * h + (rows - 1) * gap;
                 }
-                int height = y + S(8);
-                if (Height != height) Height = height;
+                return y + S(8);
             }
         }
 
@@ -221,8 +243,9 @@ namespace T3LabCAD.Core
             }
         }
 
-        readonly Canvas _canvas = new Canvas { Dock = DockStyle.Fill };
-        readonly Footer _buttons = new Footer { Dock = DockStyle.Bottom };
+        // no Dock: OnLayout pins the footer to the bottom at the height it needs and gives the canvas (which scrolls) the rest
+        readonly Canvas _canvas = new Canvas();
+        readonly Footer _buttons = new Footer();
         readonly Button _pause, _select, _replay, _clear;
         readonly CheckBox _onDrawing, _follow;
         readonly ToolTip _tips = new ToolTip();
@@ -286,11 +309,34 @@ namespace T3LabCAD.Core
                         AgentCursors.SyncOverlay(_model);   // the cursors say the same: "Waiting for AutoCAD 8 s", "Paused by you"
                     }
                     else if ((_model.Feed.Count > 0 || _model.Files.Count > 0) && DateTime.Now.Second % 5 == 0) _canvas.Invalidate();   // "3 min ago"
+                    if (Dark() != _dark)   // a theme picked in MCP Connection (or COLORTHEME): the bar follows within seconds
+                    {
+                        ApplyTheme();
+                        _canvas.Invalidate();
+                    }
                 }
                 catch (Exception ex) { Log.Error("agent cursors bar tick: " + ex.Message); }
             };
             _tick.Start();
             ApplyTheme();
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            PerformLayout();
+        }
+
+        /// <summary>The buttons always show: the footer sits on the bottom edge at its full height, the feed scrolls above it.</summary>
+        protected override void OnLayout(LayoutEventArgs e)
+        {
+            base.OnLayout(e);
+            Size area = ClientSize;
+            if (area.Width <= 0 || area.Height <= 0) return;
+            int footer = Math.Min(_buttons.Arrange(area.Width, false), area.Height);
+            _canvas.SetBounds(0, 0, area.Width, area.Height - footer);
+            _buttons.SetBounds(0, area.Height - footer, area.Width, footer);
+            _canvas.Invalidate();
         }
 
         Button MakeButton(string text, string tip, EventHandler click)
@@ -315,16 +361,23 @@ namespace T3LabCAD.Core
             return c;
         }
 
-        static bool Dark()
+        /// <summary>Raised with the new value when the bar's theme flips (the palette's icon follows).</summary>
+        public event Action<bool> ThemeChanged;
+
+        internal static bool Dark()
         {
-            try { return Convert.ToInt32(AcApp.GetSystemVariable("COLORTHEME")) == 0; }
-            catch (Exception) { return true; }
+            bool app = true;
+            try { app = Convert.ToInt32(AcApp.GetSystemVariable("COLORTHEME")) == 0; }
+            catch (Exception) { }
+            return T3Style.BarDark(Log.DataDir, app);   // MCP Connection's Night / Paper, else (Auto) AutoCAD's theme
         }
 
         void ApplyTheme()
         {
+            bool was = _dark;
             _dark = Dark();
             _p = T3Style.For(_dark);
+            if (was != _dark) ThemeChanged?.Invoke(_dark);
             BackColor = _canvas.BackColor = _buttons.BackColor = C(_p.Bg);
             foreach (Control c in _buttons.Controls)
             {
@@ -357,7 +410,7 @@ namespace T3LabCAD.Core
                 _follow.Enabled = view.ShowOnDrawing;
                 _select.Text = T3Style.SelectLabel(view.Touched);
                 _select.Enabled = view.Touched > 0;
-                _buttons.PerformLayout();
+                PerformLayout();   // Resume / "Select 3" can change the label widths, so the rows and the footer height
                 ApplyTheme();
             }
             finally { _updating = false; }
@@ -488,8 +541,8 @@ namespace T3LabCAD.Core
                 _canvas.BeginInvoke((Action)(() => _canvas.AutoScrollMinSize = new Size(0, content)));
         }
 
-        /// <summary>The T3Lab wordmark (its orange dot is the bar's only orange), "Agent Cursors", and at the right how many
-        /// agents and what they do ("2 agents · Working"): returns the y below it.</summary>
+        /// <summary>The T3Lab wordmark (its orange dot is the bar's only orange) and at the right how many agents and what they
+        /// do ("2 agents · Working"); "Agent Cursors" is the palette's caption only: returns the y below it.</summary>
         int Header(Graphics g, int x, int y, int w)
         {
             List<AgentCursors.AgentView> all = _model.Agents;
@@ -497,12 +550,10 @@ namespace T3LabCAD.Core
             bool waiting = all.Any(a => a.State == AgentCursors.AgentState.Queued || a.State == AgentCursors.AgentState.Blocked);
             bool thinking = all.Any(a => a.State == AgentCursors.AgentState.Thinking);
             int rowH = Math.Max(_hBold, S(16));
-            float markH = S((float)T3Style.WordmarkPx), markW = (float)(T3Style.WordmarkW / T3Style.WordmarkH) * markH;
+            float markH = S((float)T3Style.WordmarkPx);
             Wordmark(g, x, y + (rowH - markH) / 2f, markH, C(_p.Text));
-            int tx = x + (int)Math.Ceiling(markW) + S(8);
             string right = all.Count == 0 ? "" : T3Style.AgentsSummary(all.Count) + " · " + T3Style.Overall(_model.Paused, working, waiting, thinking);
             int rw = TextWidth(g, right, _small);
-            Draw(g, T3Style.Heading, _bold, C(_p.Text), tx, y, x + w - tx - rw - S(8), rowH);
             Draw(g, right, _small, C(_model.Paused || (!working && waiting) ? _p.Warn : _p.Muted), x + w - rw, y, rw, rowH, TextFormatFlags.Right);
             return y + rowH;
         }

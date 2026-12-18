@@ -259,8 +259,8 @@ namespace T3LabCAD.Core
         /// <summary>A plan task: ✓ done, ● now (a small dot in the agent's colour), ○ to do.</summary>
         public static string TaskMark(bool done, bool now) => done ? "✓" : now ? "●" : "○";
 
-        /// <summary>Title = the window's name; Heading = the words after the T3Lab wordmark on the bar.</summary>
-        public const string Title = "T3Lab Agent Cursors", Heading = "Agent Cursors", Recent = "Recent", Empty = "Waiting for an AI app", Thinking = "Waiting for the agent";
+        /// <summary>Title = the window's (and AutoCAD palette's) caption; Heading = the words after the T3Lab wordmark on the Revit bar, which has no caption.</summary>
+        public const string Title = "Agent Cursors", Heading = "Agent Cursors", Recent = "Recent", Empty = "Waiting for an AI app", Thinking = "Waiting for the agent";
         public const string Pause = "Pause", Resume = "Resume", Select = "Select", Replay = "Replay", Clear = "Clear", Follow = "Follow";
         public const string PausedNote = "Paused: AI changes are refused until you press Resume. Read-only tools still run.";
         public const string PauseTip = "Pause AI changes: tools that change the model or write files are refused until you press Resume";
@@ -279,6 +279,31 @@ namespace T3LabCAD.Core
 
         /// <summary>A FILES row's right side: "3 calls · 12 s".</summary>
         public static string FileMeta(int calls, DateTime when) => $"{calls} calls · {AgoShort(when)}";
+
+        static string _barTheme = "auto";
+        static DateTime _barThemeRead = DateTime.MinValue;
+
+        /// <summary>
+        /// The Agent Cursors bar's theme: what MCP Connection saved (settings.json "theme" in the data folder: night or paper
+        /// win), else (auto, no file) the app's own. Read at most every 2 s, so the bar follows a pick within seconds.
+        /// </summary>
+        public static bool BarDark(string dataDir, bool appDark)
+        {
+            if ((DateTime.UtcNow - _barThemeRead).TotalSeconds >= 2)
+            {
+                _barThemeRead = DateTime.UtcNow;
+                try
+                {
+                    string path = System.IO.Path.Combine(dataDir, "settings.json");
+                    var m = System.IO.File.Exists(path)
+                        ? System.Text.RegularExpressions.Regex.Match(System.IO.File.ReadAllText(path), "\"theme\"\\s*:\\s*\"(auto|night|paper)\"")
+                        : null;
+                    _barTheme = m != null && m.Success ? m.Groups[1].Value : "auto";
+                }
+                catch (Exception) { _barTheme = "auto"; }   // a file being written: keep to the app's theme this once
+            }
+            return _barTheme == "night" || (_barTheme != "paper" && appDark);
+        }
 
         /// <summary>The add-in writes the app's theme here (dark / light) for MCP Connection and the Agent Bar, whose theme Auto
         /// follows it; it removes the file when the app closes (no app: they draw Night).</summary>
