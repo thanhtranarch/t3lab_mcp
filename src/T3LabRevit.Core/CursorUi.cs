@@ -234,8 +234,13 @@ namespace T3LabRevit.Core
         {
             const string Host = "Revit", Place = "model";
             const double BarW = 340, Pad = 16;
+            /// <summary>Room round the card for its shadow: the window is borderless (AllowsTransparency), so Windows
+            /// draws no frame or shadow and the card needs its own, or it melts into Revit's white UI.</summary>
+            const double Shade = 12;
+            /// <summary>The card's edge: a step darker than the Line hairline (EBEBEB is lost on white) / lighter on Night.</summary>
+            const uint EdgePaper = 0xFFD9D9DE, EdgeNight = 0xFF34343A;
             readonly Window _win;
-            readonly Border _frame;
+            readonly Border _frame, _shadow;
             const double FeedRowH = 40, FileRowH = 26;   // px: FeedShown / FilesShown rows show, the rest scroll
             readonly StackPanel _agents = new StackPanel(), _feed = new StackPanel(), _files = new StackPanel();
             readonly ScrollViewer _feedScroll, _filesScroll;
@@ -258,7 +263,7 @@ namespace T3LabRevit.Core
             {
                 _win = new Window
                 {
-                    Title = T3Style.Title, Width = BarW, SizeToContent = SizeToContent.Height,
+                    Title = T3Style.Title, Width = BarW + 2 * Shade, SizeToContent = SizeToContent.Height,
                     WindowStyle = WindowStyle.None, AllowsTransparency = true, Background = Brushes.Transparent,
                     ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false, Topmost = true, ShowActivated = false,
                     FontFamily = new FontFamily("Segoe UI"), FontSize = 12,
@@ -333,8 +338,18 @@ namespace T3LabRevit.Core
                 _toast = new TextBlock { FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(Pad, 0, Pad, 12), Visibility = Visibility.Collapsed };
                 root.Children.Add(_toast);
 
-                _frame = new Border { CornerRadius = new CornerRadius(12), Child = root };
-                _win.Content = _frame;
+                // the card: a 1 px edge and a soft shadow drawn by a twin behind it (the shadow is not put on the card
+                // itself, so the text stays sharp and the effect does not redraw with every row)
+                _frame = new Border { CornerRadius = new CornerRadius(12), BorderThickness = new Thickness(1), Child = root };
+                _shadow = new Border
+                {
+                    CornerRadius = new CornerRadius(12),
+                    Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 16, ShadowDepth = 3, Direction = 270, Color = Colors.Black },
+                };
+                var card = new Grid { Margin = new Thickness(Shade) };
+                card.Children.Add(_shadow);
+                card.Children.Add(_frame);
+                _win.Content = card;
 
                 _tick = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
                 _tick.Tick += (s, e) =>
@@ -436,10 +451,10 @@ namespace T3LabRevit.Core
                     if (Native.GetWindowRect(Entry.MainWindow, out Native.RECT r) && r.Right > r.Left)
                     {
                         double s = Native.Scale(Entry.MainWindow);
-                        _win.Left = r.Right / s - _win.Width - 24;
-                        _win.Top = r.Top / s + 150;
+                        _win.Left = r.Right / s - _win.Width - 24 + Shade;   // the card, not its shadow, sits 24 px in
+                        _win.Top = r.Top / s + 150 - Shade;
                     }
-                    else { _win.Left = SystemParameters.WorkArea.Right - _win.Width - 24; _win.Top = 150; }
+                    else { _win.Left = SystemParameters.WorkArea.Right - _win.Width - 24 + Shade; _win.Top = 150 - Shade; }
                 }
                 if (!_win.IsVisible && Native.RevitInFront()) _win.Show();
             }
@@ -494,6 +509,9 @@ namespace T3LabRevit.Core
             {
                 _p = T3Style.For(_view.Dark);
                 _frame.Background = P(_p.Bg, 0xF7);
+                _frame.BorderBrush = P(_view.Dark ? EdgeNight : EdgePaper);
+                _shadow.Background = P(_p.Bg);
+                ((System.Windows.Media.Effects.DropShadowEffect)_shadow.Effect).Opacity = _view.Dark ? 0.5 : 0.16;
                 _win.Foreground = P(_p.Text);
                 _title.Foreground = P(_p.Text);
                 _wordmark.Fill = P(_p.Text);

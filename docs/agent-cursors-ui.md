@@ -50,6 +50,10 @@ t3lab-revit-api (pyRevit, server `t3lab-revit`, cổng 48884–48894, `%APPDATA%
 
 Từ trên xuống (cùng thứ tự, cùng chữ ở Revit HUD, AutoCAD palette, SketchUp dialog):
 
+Khung: HUD Revit là cửa sổ WPF trong suốt, Windows không vẽ viền hay bóng, nên thẻ tự có viền 1 px (`#D9D9DE` Paper,
+`#34343A` Night), bo 12 và bóng mờ (blur 16, lệch 3 px xuống). Palette AutoCAD, dialog SketchUp và T3Lab Agent Bar
+dùng khung của app / Windows.
+
 1. **Header**: chữ T3Lab (wordmark, chấm cam là chỗ cam duy nhất) · `Agent Cursors` · nút đóng tròn xám.
 2. **Card mỗi agent** (tối đa 3; thẻ đặc, không viền, bo 10): dart màu agent, tên, chấm + trạng thái (`Working 8 s`,
    `Thinking ···`, `Waiting for Revit`, `In line · 1 ahead`, `Paused by you`, `Idle`), goal, `Step 2 of 4` + `12 calls · 4 changes`,
@@ -99,8 +103,8 @@ Từ trên xuống (cùng thứ tự, cùng chữ ở Revit HUD, AutoCAD palette
 - Quá 512 KB → đổi tên thành `activity.1.jsonl`, ghi file mới. `--audit=0` tắt cả audit lẫn activity.
 - Archicad và Tekla ghi thêm dòng `phase: "narrate"` (goal / tasks) vì không có thanh trong app.
 
-**Cửa sổ** (tkinter, stdlib; cùng kiểu với thanh trong app, §4): header wordmark + `N agents · Working` + nút đóng tròn (chữ `Agent Cursors` chỉ ở thanh
-tiêu đề, kèm icon T3Lab• theo theme; hàng nút neo đáy, thu nhỏ vẫn còn); tab lọc dạng viên thuốc **All · Revit · AutoCAD · SketchUp · Archicad · Tekla**; **card mỗi agent** (thay NOW: dart,
+**Cửa sổ** (tkinter, stdlib; cùng kiểu với thanh trong app, §4): header wordmark + `Agent Cursors` + `N agents · Working` + nút đóng tròn (giữ chữ ở Archicad,
+Tekla, SketchUp; riêng palette AutoCAD chỉ để ở caption; icon T3Lab• theo theme; hàng nút neo đáy, thu nhỏ vẫn còn); tab lọc dạng viên thuốc **All · Revit · AutoCAD · SketchUp · Archicad · Tekla**; **card mỗi agent** (thay NOW: dart,
 trạng thái `Working 8 s` / `Thinking` / `Waiting` / `Paused by you` / `Failed`, `calls · changes · app`, bước đang chạy; `--dump`
 có thêm `cards`); **Recent** (500 bước, 8 dòng hiện, cuộn, giữ vị trí); **Files** (60 file, 5 dòng hiện,
 cuộn; viên `background`, chấm agent; double-click mở thư mục); theme theo MCP Connection (mục Theme ở §3), công tắc Dark ghi đè, công tắc **Show on model** (Archicad, Tekla: file
