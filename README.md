@@ -26,7 +26,7 @@ AI app ──stdio MCP──> bridge.py (%APPDATA%\T3LabCAD) ──TCP 127.0.0.1
 | Units | drawing units; entities by handle |
 | Tools | 70 (68 in AutoCAD, 2 in the bridge) |
 
-Part of the T3Lab MCP family. All five share one bridge design, MCP Connection, the T3Lab Agent Bar and version 1.2.3:
+Part of the T3Lab MCP family. All five share one bridge design, MCP Connection, the T3Lab Agent Bar and version 1.2.4:
 
 | App | Repository | How it reaches the app |
 |---|---|---|
@@ -75,7 +75,7 @@ The script:
 Then **restart Claude Desktop**. In AutoCAD type `T3MCPSTATUS` (or open **MCP Connection › Details**) to check; the same lines as the status of T3Lab Revit MCP:
 
 ```
-T3Lab CAD MCP v1.2.3: listening on 127.0.0.1:48900
+T3Lab CAD MCP v1.2.4: listening on 127.0.0.1:48900
 68 tools · 0 calls · last: none
 Queue: free
 Agent Cursors: off
@@ -437,7 +437,7 @@ python -I scripts/gen_tools_snapshot.py
 ```
 
 Update while AutoCAD is open: run `scripts/install.ps1` again, then type `T3MCPRELOAD` (or call `reload_addin`).
-`T3LabCAD.Loader.dll` is locked by AutoCAD: a Loader change needs an AutoCAD restart.
+`T3LabCAD.Loader.dll` is locked by AutoCAD: a Loader change needs an AutoCAD restart. In a release zip the loader is named after its build (`T3LabCAD.Loader.<build>.dll`) and `PackageContents.xml` names it, so the Update button copies the new loader next to the locked one: press Update, then reopen AutoCAD.
 
 Tests:
 
@@ -505,6 +505,7 @@ Planned (not done yet), in order:
 | 1.2.1 | Agent Cursors bar keeps its buttons when made smaller; titles shown once (caption only); a theme picked in MCP Connection applies and saves at once, and the in-app bars follow it; new T3Lab caption icon; MCP Connection is one layer (cards only). |
 | 1.2.2 | The full "Agent Cursors" heading is back beside the T3Lab wordmark in the Agent Bar (Archicad, Tekla) and the SketchUp bar (the AutoCAD palette keeps it in the caption only); the Revit Agent Cursors card has a 1 px edge and a soft shadow again. |
 | 1.2.3 | Rounded buttons are drawn smooth (no jagged corners) in MCP Connection and the Agent Bar; new ribbon / toolbar icons in ink + T3Lab orange (Agent Cursors, MCP Connection, Update), light and night sets. |
+| 1.2.4 | **Update** works without closing the app: press Update, then reopen the app (AutoCAD: the loader is named after its build, so the new one is copied next to the locked one; Revit: the locked loader is renamed aside). Update remembers the installed build, so a release rebuilt under the same version is offered again. Agent Bar buttons and heading show their icons. |
 | 1.1.0 | Default tier `trusted`: `run_command` now needs tier `experimental` (a tier already saved in MCP Connection is kept). Wire protocol 1 (auth token) and review before apply (`dry_run` / `preview_token`). Release workflow: a push to `main` no longer replaces the files of a version that is already published (run the workflow by hand for that). |
 | 1.0.0 | First release, version 1.0.0 for every T3Lab MCP (Revit, CAD, SketchUp, Archicad, Tekla); earlier history folded in. AutoCAD / Civil 3D 2022–2027 add-in (**T3Lab MCP** panel on the Add-ins tab), server `t3lab-cad-mcp`, several drawings at once (also opened in the background), fair queue (`autocad_busy`), Agent Cursors (RECENT 30 steps + FILES, scrolling), stdio bridge + CLI, `activity.jsonl` + T3Lab Agent Bar, MCP Settings. |
 
