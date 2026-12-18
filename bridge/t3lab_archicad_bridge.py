@@ -14,7 +14,7 @@ Several AI apps share one Archicad: a call takes the Archicad slot (a lock file 
 one that cannot get it within queue_wait_s answers archicad_busy without running. Pause on the T3Lab Agent Bar
 (bridge.py bar) refuses changes (paused_by_user) until Resume: Archicad has no bar of its own.
 
-Command line: `python -I bridge.py help` (status, tools, help, call, cursors, bar, connect, verify).
+Command line: `python -I bridge.py help` (status, tools, help, call, cursors, bar, connect, update, verify).
 
 Options (flag or environment variable), for the MCP client config:
     --agent=<name>    T3LABARCHICAD_AGENT         name on the Agent Bar (default: the app's clientInfo)
@@ -23,7 +23,7 @@ Options (flag or environment variable), for the MCP client config:
     --lane=<lane>     T3LABARCHICAD_LANE          person (default) | task | auto (auto waits at most 10 s for the slot)
     --queue-wait=<s>  T3LABARCHICAD_QUEUE_WAIT_S  longest wait for the Archicad slot (default 45)
     --audit=0         T3LABARCHICAD_AUDIT=0       no audit / activity log (%APPDATA%/T3LabArchicad/)
-    MCP Settings (bridge.py settings) saves tier, deny, queue wait and audit for every AI app in settings.json;
+    MCP Connection (bridge.py settings) saves tier, deny, queue wait and audit for every AI app in settings.json;
     a flag or variable above wins for that client.
 
 Stdlib only.
@@ -99,12 +99,12 @@ NOT_RUNNING = (
 ).format(PORT_MIN, PORT_MAX)
 
 
-SETTINGS_FILE = os.path.join(DATA_DIR, "settings.json")   # MCP Settings (bridge.py settings, t3lab_mcp_settings.py)
-SAVED = {"tier": "tier", "deny": "deny", "queue-wait": "queue_wait_s", "audit": "audit"}   # option -> key MCP Settings saves
+SETTINGS_FILE = os.path.join(DATA_DIR, "settings.json")   # MCP Connection (bridge.py settings, t3lab_mcp_settings.py)
+SAVED = {"tier": "tier", "deny": "deny", "queue-wait": "queue_wait_s", "audit": "audit"}   # option -> key MCP Connection saves
 
 
 def saved_option(name):
-    """What MCP Settings saved for every AI app of this machine, as text, or None."""
+    """What MCP Connection saved for every AI app of this machine, as text, or None."""
     if name not in SAVED:
         return None
     try:
@@ -120,7 +120,7 @@ def saved_option(name):
 
 
 def option(name, env, default=None):
-    """--name=value on the command line, else the environment variable, else MCP Settings, else default."""
+    """--name=value on the command line, else the environment variable, else MCP Connection, else default."""
     prefix = "--" + name + "="
     for arg in sys.argv[1:]:
         if arg.startswith(prefix):
@@ -137,7 +137,7 @@ OPTIONS_STAMP = [object()]                  # settings.json as last read
 
 
 def load_options():
-    """Tier, blocked tools, audit and queue wait: at start, and again after MCP Settings saved new ones."""
+    """Tier, blocked tools, audit and queue wait: at start, and again after MCP Connection saved new ones."""
     global TIER, DENY, AUDIT, QUEUE_WAIT_S
     tier = (option("tier", "T3LABARCHICAD_TIER") or "trusted").strip().lower()
     if tier not in TIERS:
@@ -1878,11 +1878,14 @@ Commands
                                 text the shell turns into ? (Vietnamese in PowerShell 5.1, cmd): --json-file, UTF-8
   cursors [status|on|pause]     the T3Lab Agent Bar for Archicad (only the user resumes, on the bar)
   bar                           the T3Lab Agent Bar: every step and file of every T3Lab MCP; Pause / Resume for Archicad
-  connect [--check] [--remove] [--clients=a,b]
+  connect [--check [--json]] [--remove] [--clients=a,b] [--dry-run] [--force]
                                 add Archicad to the AI apps on this PC (or check / remove)
   settings [show | set key=value ...]
-                                MCP Settings: the window (Connect AI apps, what they may do), or show / change the settings:
+                                MCP Connection: the window (Connect AI apps, what they may do), or show / change the settings:
                                 tier=read|trusted|experimental deny=a,b queue_wait_s=45 audit=on|off (paused, autostart)
+  update [--check] [--installed=X.Y.Z]
+                                the Update button: a newer release on GitHub? --check prints it as JSON; without it, asks
+                                before it downloads and installs anything
   verify <file|folder|glob>... [--ext=pdf,dwg] [--since=minutes] [--expect=N]
                                 exported files exist, are not empty and start like their format
 
@@ -1894,7 +1897,7 @@ Options
 Exit codes: 0 done, 1 the tool or Archicad refused or failed (error_code in the output), 2 wrong command or arguments (nothing ran).
 """
 
-CLI_COMMANDS = ("status", "tools", "help", "call", "cursors", "bar", "connect", "settings", "verify")
+CLI_COMMANDS = ("status", "tools", "help", "call", "cursors", "bar", "connect", "settings", "update", "verify")
 CLI_GLOBAL = {"agent", "tier", "deny", "lane", "queue-wait", "audit", "port", "document", "out", "pick", "json", "json-file",
               "check", "remove", "clients", "ext", "since", "expect"}
 
@@ -2129,20 +2132,31 @@ def cli_help(name):
     return 0
 
 
-def cli_connect(flags):
+def cli_connect(words, flags):
+    """bridge.py connect [--check [--json]] [--remove] [--clients a,b | --clients=a,b] [--dry-run] [--force]: register_mcp.py next
+    to this bridge (installed) or in scripts/ (a checkout). The Python written into the AI apps is the one install.ps1 set up
+    (<data folder>/python) when there is one, else this one: the same entry MCP Connection and the installer write."""
     here = os.path.dirname(os.path.abspath(__file__))
     script = next((p for p in (os.path.join(here, "register_mcp.py"), os.path.join(here, "..", "scripts", "register_mcp.py"))
                    if os.path.isfile(p)), None)
     if script is None:
         print("register_mcp.py is not next to this bridge: install again (README), then run bridge.py connect.")
         return 1
-    cmd = [sys.executable, "-I", script, "--bridge", os.path.abspath(__file__), "--python", sys.executable]
-    if flags.get("check"):
-        cmd.append("--check")
-    if flags.get("remove"):
-        cmd.append("--remove")
-    if isinstance(flags.get("clients"), str):
-        cmd += ["--clients", flags["clients"]]
+    python = sys.executable
+    if python.lower().endswith("pythonw.exe"):
+        python = python[:-11] + "python.exe"          # the AI apps read the bridge's stdout
+    embedded = os.path.join(DATA_DIR, "python", "python.exe")
+    if os.name == "nt" and os.path.isfile(embedded):
+        python = embedded
+    cmd = [sys.executable, "-I", script, "--bridge", os.path.abspath(__file__), "--python", python]
+    for flag in ("check", "remove", "dry-run", "force", "json"):
+        if flags.get(flag) is True:
+            cmd.append("--" + flag)
+    clients = flags.get("clients")
+    if clients is True and words:                     # --clients a,b (a space): the value is the next word
+        clients = words[0]
+    if isinstance(clients, str):
+        cmd += ["--clients", clients]
     return subprocess.call(cmd)
 
 
@@ -2161,8 +2175,20 @@ def cli_bar():
     return 0
 
 
+def cli_update(args):
+    """bridge.py update [--check] [--installed=X.Y.Z]: the Update button from a shell (t3lab_update.py next to this file).
+    --check prints the newest release and what a Yes would do, as JSON; without it, asks in the terminal before anything is
+    downloaded or installed. The user's own switch: no MCP tool updates the add-in."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    script = os.path.join(here, "t3lab_update.py")
+    if not os.path.isfile(script):
+        print("t3lab_update.py is not next to this bridge: install again (README).")
+        return 1
+    return subprocess.call([sys.executable, "-I", script, "--host=" + HOST] + list(args))
+
+
 def cli_settings(words):
-    """bridge.py settings [show | set key=value ...]: MCP Settings (t3lab_mcp_settings.py next to this file). The user's own
+    """bridge.py settings [show | set key=value ...]: MCP Connection (t3lab_mcp_settings.py next to this file). The user's own
     switch: no MCP tool changes it."""
     script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "t3lab_mcp_settings.py")
     if not os.path.isfile(script):
@@ -2266,7 +2292,9 @@ def cli(argv):
         if command == "bar":
             return cli_bar()
         if command == "connect":
-            return cli_connect(flags)
+            return cli_connect(rest, flags)
+        if command == "update":
+            return cli_update(argv[argv.index("update") + 1:])
         if command == "settings":
             return cli_settings(rest)
         if command == "verify":
@@ -2283,10 +2311,10 @@ def main():
     if "--version" in sys.argv:
         print(BRIDGE_VERSION)
         return
+    if any(not a.startswith("--") for a in sys.argv[1:]):   # a command (connect --check is its own): the command line
+        sys.exit(cli(sys.argv[1:]))
     if "--check" in sys.argv:
         sys.exit(check())
-    if any(not a.startswith("--") for a in sys.argv[1:]):   # a command: the command line, not the MCP server
-        sys.exit(cli(sys.argv[1:]))
     log("bridge {} (ports {}-{}, tier {}, lane {}, queue wait {} s)".format(BRIDGE_VERSION, PORT_MIN, PORT_MAX, TIER, LANE, QUEUE_WAIT_S))
     pool = ThreadPoolExecutor(max_workers=4)
     for raw in sys.stdin.buffer:

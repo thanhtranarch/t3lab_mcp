@@ -40,6 +40,7 @@ New-Item -ItemType Directory -Force $data | Out-Null
 Copy-Item "$root\bridge\t3lab_archicad_bridge.py" (Join-Path $data "bridge.py") -Force
 Copy-Item "$root\bridge\t3lab_agent_bar.py" (Join-Path $data "t3lab_agent_bar.py") -Force
 Copy-Item "$root\bridge\t3lab_mcp_settings.py" (Join-Path $data "t3lab_mcp_settings.py") -Force   # bridge.py settings
+Copy-Item "$root\bridge\t3lab_update.py" (Join-Path $data "t3lab_update.py") -Force   # Update: bridge.py update, the Agent Bar
 Copy-Item "$root\bridge\tools_snapshot.json" $data -Force
 Copy-Item "$root\bridge\t3lab-host.json" $data -Force   # host descriptor: T3Lab Harness reads it next to bridge.py
 Copy-Item "$root\scripts\register_mcp.py" $data -Force
