@@ -12,7 +12,8 @@ checkout -> its bridge). Window title: TITLE. Two tabs:
                (register_mcp.py --check --json): Connected, Update (an old entry), Connect, Failed + Retry. Connect all /
                a row's button runs register_mcp.py for that app, then reads the file again: a row is Connected only when
                the entry there is the one wanted. Remove all, Check again, Details (each app's config files, state and
-               what the last run did), Copy config and Show (the entry for an app not listed).
+               what the last run did, and this app's MCP server: running or not, port, calls, queue, the log folder: what the
+               add-in's Status button showed), Copy config and Show (the entry for an app not listed).
     Settings   what AI apps may do (tier), blocked tools, the longest wait for a turn, the audit log, pause, start with the app,
                and the look of this window and the Agent Bar (theme)
 Saved in %APPDATA%/<data folder>/settings.json (keys this version does not know are kept). Every bridge of that app reads it
@@ -428,6 +429,65 @@ def run_register(host, mode, clients=None, appdata=None, timeout=120):
 def check_clients(host, clients=None, appdata=None):
     """register_mcp.py --check --json: {client: record}, and a reason when it could not run."""
     return run_register(host, "check", clients, appdata)
+
+
+def read_server(host, appdata=None, timeout=20):
+    """bridge.py status (the JSON line it prints), or None: the add-in's old Status button, for Details."""
+    bridge = bridge_path(host, appdata)
+    if bridge is None:
+        return None
+    try:
+        _, out = run_tree([_console(sys.executable), "-I", bridge, "status"], timeout)
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+    for raw in reversed(out.strip().splitlines()):
+        if raw.startswith("{"):
+            try:
+                data = json.loads(raw)
+                return data if isinstance(data, dict) else None
+            except ValueError:
+                return None
+    return None
+
+
+def logs_dir(host, appdata=None):
+    return os.path.join(data_dir(host, appdata), "logs")
+
+
+def server_text(host, status, appdata=None):
+    """Details, first lines: the MCP server of this app (what its Status button showed: each running instance, its port,
+    calls and queue; the bridge's options) and the log folder. status: read_server's answer (None: not read)."""
+    lines = []
+    if not isinstance(status, dict):
+        lines.append("..   Server              not read (Check again)")
+    else:
+        instances = [i for i in status.get("instances") or [] if isinstance(i, dict)]
+        if not instances:
+            lines.append("..   Server              {} is not running, or its MCP server is off".format(host))
+        for i in instances:
+            bits = ["port {}".format(i["port"])] if i.get("port") else []
+            for key in ("revit", "acad", "autocad", "sketchup", "archicad", "tekla", "active_document", "document"):
+                if i.get(key) and isinstance(i[key], (str, int)):
+                    bits.append(str(i[key]))
+            if isinstance(i.get("calls"), int):
+                bits.append("{} calls".format(i["calls"]))
+            q = i.get("queue")
+            if isinstance(q, dict):
+                bits.append("busy" if q.get("busy") else "idle" + (", {} waiting".format(q["waiting"]) if q.get("waiting") else ""))
+            if i.get("authorized") is False:
+                bits.append("not authorized (old token: restart {})".format(host))
+            lines.append("ok   Server              running - " + ", ".join(bits))
+        opts = ["bridge {}".format(status["bridge"])] if status.get("bridge") else []
+        if status.get("tier"):
+            opts.append("tier " + str(status["tier"]))
+        if status.get("queue_wait_s") is not None:
+            opts.append("wait {} s".format(status["queue_wait_s"]))
+        if status.get("paused"):
+            opts.append("paused")
+        if opts:
+            lines.append("       " + ", ".join(opts))
+    lines.append("       logs: " + logs_dir(host, appdata))
+    return "\n".join(lines)
 
 
 def _say(reason):
@@ -1146,24 +1206,46 @@ def run(host, tab="connect"):
         connect_rows(had, "remove")
 
     details_box, details_text_w = mono_box(details_holder, 7)
+    logs_row = tk.Frame(details_holder, bg=P["s2"])       # under Details: the add-in's old Status button had it too
+
+    def open_logs():
+        folder = logs_dir(host)
+        try:
+            os.makedirs(folder, exist_ok=True)
+            if os.name == "nt":
+                os.startfile(folder)  # noqa: S606 - the user's own log folder, on a click
+        except OSError:
+            pass
+    Pill(logs_row, "Open log folder", open_logs, "ghost").pack(side="right")
 
     def show_details():
         if state.get("details"):
-            set_text(details_text_w, details_text(state["recs"], state["written"]))
+            set_text(details_text_w, server_text(host, state.get("server")) + "\n\n" +
+                     details_text(state["recs"], state["written"]), 16)
             fit_height()
+
+    def read_server_now():
+        """The MCP server's status (bridge.py status), read in the background while Details is open."""
+        def work():
+            status = read_server(host)
+            in_ui(lambda: (state.update(server=status), show_details()))
+        background(work)
 
     def toggle_details():
         state["details"] = not state.get("details")
         if not state["details"]:
             details_box.pack_forget()
+            logs_row.pack_forget()
             details_btn.set("Details")
         else:
             details_box.pack(fill="x", pady=(S(8), 0))
+            logs_row.pack(fill="x", pady=(S(4), 0))
             details_btn.set("Hide details")
             show_details()
+            read_server_now()
         fit_height()
 
-    check_btn = Pill(apps_right, "Check again", lambda: refresh(), "ghost")
+    check_btn = Pill(apps_right, "Check again", lambda: (refresh(), state.get("details") and read_server_now()), "ghost")
     check_btn.pack(side="right")
     details_btn = Pill(apps_right, "Details", toggle_details, "ghost")
     details_btn.pack(side="right")

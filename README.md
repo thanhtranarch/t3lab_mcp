@@ -57,7 +57,7 @@ Options: `-Clients claude-desktop,cursor` (some apps only) · `-SkipExtension` �
 Or: `python scripts/package.py` → install `dist/T3LabSketchUp.rbz` with **Extension Manager › Install Extension**, then run
 the script with `-SkipExtension` for the bridge and the AI apps.
 
-Check: `python -I "%APPDATA%\T3LabSketchUp\bridge.py" status` (exit 0 = SketchUp answers), or **Extensions › T3Lab MCP › Status** in SketchUp.
+Check: `python -I "%APPDATA%\T3LabSketchUp\bridge.py" status` (exit 0 = SketchUp answers), or **Extensions › T3Lab MCP › Update** in SketchUp (its answer shows the server's status).
 
 ## Connect AI apps
 
@@ -83,14 +83,17 @@ Any other MCP client: add this entry to its MCP config (**MCP Connection › Con
 
 ## In SketchUp
 
-The extension adds the **Extensions › T3Lab MCP** menu and a **T3Lab MCP** toolbar.
+The extension adds the **Extensions › T3Lab MCP** menu and a **T3Lab MCP** toolbar with the same three items, in this order
+(the same as the Revit and AutoCAD ribbons; icons ink + cyan glass). The MCP server starts with SketchUp.
 
-| Menu item | Toolbar | What it does |
-|---|---|---|
-| **Agent Cursors** | Agent Cursors | Shows or hides the AI activity bar |
-| **Status** | MCP status | Port, tools, calls, queue, Agent Cursors |
-| **MCP Connection** | — | [MCP Connection](#mcp-connection) (Python from `python.txt`, written by the installer, or from PATH) |
-| **Start server** · **Stop server** | — | Starts or stops the MCP server (it starts with SketchUp) |
+| Menu item / toolbar | What it does |
+|---|---|
+| **Agent Cursors** | Shows or hides the AI activity bar |
+| **MCP Connection** | [MCP Connection](#mcp-connection): connect the AI apps with one button, their status; **Details**: the server's status and **Open log folder** (Python from `python.txt`, written by the installer, or from PATH) |
+| **Update** | A newer release on GitHub: asks *Update to X.Y.Z? (installed A.B.C)*, and only on **Yes** downloads it (SHA-256 checked) and installs it for your user in a console window; restart SketchUp afterwards. Nothing newer, no release, or offline: restarts the MCP server and says *You have the latest version (A.B.C). MCP server reloaded.* / *Couldn't check for updates (offline). MCP server reloaded.* with the server's status |
+
+Where the items of 1.1.0 and before went: **Start server** / **Stop server** - the server starts with SketchUp, **Update**
+restarts it, **Pause** on the Agent Cursors bar stops AI changes; **Status** - MCP Connection › **Details** and the Update answer.
 
 | Part | File | Notes |
 |---|---|---|
@@ -159,12 +162,13 @@ Everything you can do in SketchUp also works from a shell (`B` = `python -I "%AP
 
 | Action | SketchUp (Extensions › T3Lab MCP) | Command line | MCP tool |
 |---|---|---|---|
-| Start / stop the server | Start server · Stop server | — (`B status` says whether it runs) | — |
+| Start the server | (starts with SketchUp) · Update | — (`B status` says whether it runs) | — |
 | Agent Cursors | Agent Cursors (menu, toolbar) | `B cursors status\|on\|pause` | `agent_cursors` (status · on · pause) |
 | Turn Agent Cursors off · Resume | buttons on the bar / menu | — (you only) | — (you only) |
 | Connect AI apps | MCP Connection › Connect | `B connect [--check [--json]] [--remove]` | — |
 | MCP Connection | MCP Connection | `B settings` (window) · `B settings show` · `B settings set tier=read ...` | — (you only) |
-| Status | Status | `B status` | `get_status` |
+| Status | MCP Connection › Details · Update | `B status` | `get_status` |
+| Update to the latest version | Update | `B update` (asks) · `B update --check` | — (you only) |
 | Any tool | — | `B call <tool> --param=value` | the tool itself |
 | Check exported files | — | `B verify <file\|folder> --expect=N` | — |
 
@@ -247,7 +251,7 @@ changing the code: [`AGENTS.md`](AGENTS.md).
 
 | Symptom | What to do |
 |---|---|
-| The AI app says SketchUp is not reachable | Open SketchUp; **Extensions › T3Lab MCP › Status** must show the port. No T3Lab MCP menu → run `scripts/install.ps1` again and restart SketchUp |
+| The AI app says SketchUp is not reachable | Open SketchUp; **Extensions › T3Lab MCP › MCP Connection › Details** must show the port. No T3Lab MCP menu → run `scripts/install.ps1` again and restart SketchUp |
 | The AI app does not list the server | Quit the AI app fully and open it again (Claude Desktop: tray icon › Quit). `bridge.py connect --check` shows which apps are connected |
 | `sketchup_busy` | Another AI app is using SketchUp (see `running`), or SketchUp shows a dialog. Nothing ran; the AI app tries again after `retry_after_s` |
 | `paused_by_user` | You paused AI changes: **Resume** on the Agent Cursors bar |
