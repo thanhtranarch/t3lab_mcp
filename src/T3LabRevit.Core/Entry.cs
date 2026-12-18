@@ -105,7 +105,7 @@ namespace T3LabRevit.Core
         /// <summary>Same lines as T3Lab CAD MCP's Status.</summary>
         public static string Status()
         {
-            if (_server == null) return $"T3Lab Revit MCP v{Version}: stopped (Start / Stop on the Add-Ins tab starts it).";
+            if (_server == null) return $"T3Lab Revit MCP v{Version}: stopped (Update on the Add-Ins tab starts it).";
             string last = string.IsNullOrEmpty(LastCall) ? "none" : LastCall;
             var q = Queue.Status();
             string queue = (bool)q["busy"] ? $"busy ({q["tool"]}), {q["waiting"]} waiting" : "free";
@@ -118,7 +118,7 @@ namespace T3LabRevit.Core
         /// <summary>Ribbon button: Agent Cursors on / off. Main thread; returns the message to show.</summary>
         public static string ToggleAgentCursors()
         {
-            if (_server == null) return "T3Lab Revit MCP is stopped (press Start first).";
+            if (_server == null) return "T3Lab Revit MCP is stopped (press Update to start it).";
             return AgentCursors.Toggle();
         }
 
@@ -200,7 +200,7 @@ namespace T3LabRevit.Core
 #else
             DarkTheme = false;
 #endif
-            if (_themeWritten != DarkTheme)   // MCP Settings and the Agent Bar follow it (theme auto)
+            if (_themeWritten != DarkTheme)   // MCP Connection and the Agent Bar follow it (theme auto)
             {
                 T3Style.WriteHostTheme(Log.DataDir, DarkTheme);
                 _themeWritten = DarkTheme;

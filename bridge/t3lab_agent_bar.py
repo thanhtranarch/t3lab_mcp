@@ -12,8 +12,9 @@ bar reads them all:
              exports and imports; "background" when the user does not see it in a window
 The in-app bars (Revit HUD, AutoCAD palette, SketchUp dialog) show the same rows with the same words and colours
 (T3Style); this one adds the apps with no bar of their own (Archicad, Tekla) and the view across apps.
-Settings opens MCP Settings (t3lab_mcp_settings.py next to this file) for the app the bar is filtered on, else this copy's app.
-Colours are T3 Lattice (T3Lab Harness tokens.css). The theme is the one MCP Settings saves (theme in settings.json): auto
+MCP Connection opens that window (t3lab_mcp_settings.py next to this file) for the app the bar is filtered on, else this copy's app.
+Update (t3lab_update.py) asks before it installs a newer release of that app, else reloads its MCP server.
+Colours are T3 Lattice (T3Lab Harness tokens.css). The theme is the one MCP Connection saves (theme in settings.json): auto
 follows the app's own theme, which its add-in writes to <data folder>/host_theme while it runs, else Night; Dark / Light
 on the bar overrides it until the bar closes. Orange is an external AI app (Claude, ChatGPT, Cursor, ...), cyan is
 T3Lab Harness; a second agent at the same time gets another colour.
@@ -88,7 +89,7 @@ def distinct(wanted, name, used):
 
 
 def bar_theme(appdata=APPDATA, host=None):
-    """night or paper: the theme MCP Settings saved (newest settings.json of the apps, else auto); auto follows the theme the
+    """night or paper: the theme MCP Connection saved (newest settings.json of the apps, else auto); auto follows the theme the
     add-in of the app (the filtered one, else the newest) wrote to host_theme, else night."""
     def newest(name):
         best = (0.0, None)
@@ -332,14 +333,16 @@ def run():
     fil_head, fil_lbl, fil_cnt = section("FILES")
     fil_outer, fil_canvas, fil_inner, fil_bar = scroller("files", FILES_SHOWN, FILE_H)
 
+    acts = tk.Frame(root)        # two rows, so no button is cut off on a narrow bar: Pause / Dark / Clear, then the app's own
+    acts.pack(fill="x", padx=12, pady=(6, 0))
     foot = tk.Frame(root)
-    foot.pack(fill="x", padx=12, pady=(6, 8))
+    foot.pack(fill="x", padx=12, pady=(4, 8))
     copy = tk.Label(foot, text="© Copyright by T3Lab", font=f_small)
     copy.pack(side="left")
     buttons = []
 
-    def button(text, cmd):
-        b = tk.Button(foot, text=text, command=cmd, font=f_small, relief="flat", bd=1, padx=8, pady=1, cursor="hand2")
+    def button(text, cmd, row=None):
+        b = tk.Button(row or foot, text=text, command=cmd, font=f_small, relief="flat", bd=1, padx=8, pady=1, cursor="hand2")
         b.pack(side="right", padx=(4, 0))
         buttons.append(b)
         return b
@@ -350,7 +353,7 @@ def run():
 
     def toggle_dark():
         state["dark"] = not state["dark"]
-        state["dark_set"] = True         # the person chose: MCP Settings' theme no longer moves it until the bar closes
+        state["dark_set"] = True         # the person chose: MCP Connection's theme no longer moves it until the bar closes
         render(force=True)
 
     pause_files = {h: os.path.join(APPDATA, folder, "paused") for h, folder in HOSTS if h in NO_BAR}
@@ -369,7 +372,7 @@ def run():
         render(force=True)
 
     def open_settings():
-        # MCP Settings of the app the bar is filtered on, else of the app this copy belongs to; its own process
+        # MCP Connection of the app the bar is filtered on, else of the app this copy belongs to; its own process
         script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "t3lab_mcp_settings.py")
         if not os.path.isfile(script):
             return
@@ -380,10 +383,45 @@ def run():
         import subprocess
         subprocess.Popen([exe, "-I", script] + host_arg, close_fds=True)
 
-    button("Settings", open_settings)
-    button("Clear", clear)
-    dark_btn = button("Dark", toggle_dark)
-    pause_btns = {h: button("Pause " + h, lambda h=h: toggle_pause(h)) for h in NO_BAR}
+    def update():
+        # Update (t3lab_update.py next to this file), for the app the bar is filtered on, else this copy's: a newer release
+        # asks first and installs in a console after Yes; otherwise that app's MCP server reloads
+        here = os.path.dirname(os.path.abspath(__file__))
+        if not os.path.isfile(os.path.join(here, "t3lab_update.py")) or state.get("updating"):
+            return
+        if here not in sys.path:
+            sys.path.insert(0, here)
+        import threading
+        import webbrowser
+        from tkinter import messagebox
+        import t3lab_update as up
+        host, box = state["host"] or up.own_host(), {}
+        state["updating"] = True
+        threading.Thread(target=lambda: box.update(info=up.check(host)), daemon=True).start()
+
+        def answer():
+            if "info" not in box:
+                root.after(200, answer)
+                return
+            state["updating"] = False
+            info, title = box["info"], "T3Lab {} MCP: Update".format(host)
+            if info["state"] != "update":
+                messagebox.showinfo(title, up.headline(info) + " " + up.reload(host)[1], parent=root)
+            elif not info["installable"]:
+                if messagebox.askyesno(title, up.headline(info) + "\n\n" + up.plan(info) + "\n\nOpen the release page?", parent=root):
+                    webbrowser.open(info["page"])
+            elif messagebox.askyesno(title, up.headline(info) + "\n\n" + up.plan(info), parent=root):
+                import subprocess
+                exe = sys.executable[:-11] + "python.exe" if sys.executable.lower().endswith("pythonw.exe") else sys.executable
+                subprocess.Popen([exe, "-I", os.path.join(here, "t3lab_update.py"), "--host=" + host, "--install",
+                                  "--expect=" + info["latest"], "--pause"], creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0))
+        answer()
+
+    button("Update", update)
+    button("MCP Connection", open_settings)
+    button("Clear", clear, acts)
+    dark_btn = button("Dark", toggle_dark, acts)
+    pause_btns = {h: button("Pause " + h, lambda h=h: toggle_pause(h), acts) for h in NO_BAR}
 
     def open_folder(path):
         folder = os.path.dirname(path) if os.path.splitext(path)[1] else path
@@ -460,7 +498,7 @@ def run():
         sig = json.dumps([state["host"], state["dark"], [(r.get("start"), r.get("end"), r.get("running_s") is not None) for r in v["recent"][:3]],
                           len(v["recent"]), len(v["files"]), [r["start"] for r in v["running"]], int(time.time() / 10)])
         for w in (root, header, dot, title, summary, tabs, body, now_head, now_lbl, now_cnt, now_box, rec_head, rec_lbl, rec_cnt, rec_outer,
-                  rec_canvas, rec_inner, fil_head, fil_lbl, fil_cnt, fil_outer, fil_canvas, fil_inner, foot, copy):
+                  rec_canvas, rec_inner, fil_head, fil_lbl, fil_cnt, fil_outer, fil_canvas, fil_inner, acts, foot, copy):
             w.configure(bg=p["bg"])
         for w in (now_lbl, rec_lbl, fil_lbl, now_cnt, rec_cnt, fil_cnt, summary):
             w.configure(fg=p["muted"])
@@ -533,7 +571,7 @@ def run():
         try:
             feed.poll()
             state["polls"] += 1
-            if not state["dark_set"] and state["polls"] % 5 == 0:     # MCP Settings or the app changed its theme
+            if not state["dark_set"] and state["polls"] % 5 == 0:     # MCP Connection or the app changed its theme
                 state["dark"] = bar_theme(host=state["host"]) == "night"
             render()
         except Exception as ex:  # the bar must never die on one bad line

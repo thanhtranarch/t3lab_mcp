@@ -233,6 +233,6 @@ tools, that a Python error inside a dry run comes back as `errors` with `can_app
 passes the scripts people really send (no false refusals on common code). After every write: that reading the values inside the transaction
 (after `Regenerate`) and again after the commit catches what Revit's failure handling and joins change, and that
 `model_changes` stays fast on a write that touches thousands of elements. Wire protocol 1: that the token file is written at
-Revit start and after Stop / Start, that a second Revit keeps it, and that the Add-Ins ribbon buttons still work (they call
+Revit start and after a reload (Update button), that a second Revit keeps it, and that the Add-Ins ribbon buttons still work (they call
 `Entry` directly, not the socket).
 The run inside Revit is [`revit-test-checklist.md`](revit-test-checklist.md); its results go in `docs/revit-test-results/`.

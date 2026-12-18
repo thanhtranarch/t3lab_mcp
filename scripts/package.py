@@ -75,6 +75,7 @@ def entries(configuration="Release"):
                      ("bridge/t3lab-host.json", "bridge/t3lab-host.json"),
                      ("bridge/t3lab_agent_bar.py", "bridge/t3lab_agent_bar.py"),
                      ("bridge/t3lab_mcp_settings.py", "bridge/t3lab_mcp_settings.py"),
+                     ("bridge/t3lab_update.py", "bridge/t3lab_update.py"),
                      ("scripts/register_mcp.py", "scripts/register_mcp.py"), ("install.ps1", "install.ps1"),
                      ("Install.cmd", "Install.cmd"), ("README.md", "README.md"), ("INSTALL_FOR_AI.md", "INSTALL_FOR_AI.md"),
                      ("LICENSE", "LICENSE")):
