@@ -11,13 +11,14 @@ using AcApp = Autodesk.AutoCAD.ApplicationServices.Application;
 namespace T3LabCAD.Loader
 {
     /// <summary>
-    /// Panel "T3Lab MCP" (Start / Stop / Status / Reload / Agent Cursors) on AutoCAD's own Add-ins tab (owner's request,
+    /// Panel "T3Lab MCP" (Agent Cursors / MCP Connection / Update) on AutoCAD's own Add-ins tab (owner's request,
     /// 2026-11-27: no tab of our own). The tab's id is not documented (CUIx ids may carry a menu-group prefix such as
     /// "ACAD."), so it is found by the end of its id, then by title. A timer keeps looking for WatchS after start or a
     /// workspace switch: CUIx tabs can arrive after the ribbon. Only when none has appeared after RetryS does the panel go
     /// on a stand-in tab titled "Add-ins", and it moves to the real tab if that shows up while the timer still runs.
-    /// Same buttons, order, names, icons (T3Icons) and tooltips as T3Lab Revit MCP's panel on Revit's Add-Ins tab:
-    /// [Start / Stop] [Agent Cursors] [Connect AI] [Status | MCP Connection | Reload].
+    /// Same buttons, order, names, icons (T3Icons, option E) and tooltips as T3Lab Revit MCP's panel on Revit's Add-Ins tab, in
+    /// the owner's order (2026-12-18): [Agent Cursors] [MCP Connection] [Update]. The commands of the old buttons stay for
+    /// typing: T3MCP / T3MCPSTART / T3MCPSTOP, T3MCPCONNECT, T3MCPSTATUS, T3MCPRELOAD.
     /// </summary>
     internal static class T3Ribbon
     {
@@ -114,28 +115,16 @@ namespace T3LabCAD.Loader
 
             Buttons.Clear();
             var source = new RibbonPanelSource { Title = "T3Lab MCP", Id = PanelId };
-            source.Items.Add(Button("Start /\nStop", "T3MCP", "power", true,
-                $"Start or stop the MCP server that lets AI apps (Claude, ChatGPT / Codex, Cursor, Gemini...) work in this {Host}. " +
-                $"Stopped, it stays stopped at the next {Host} start until you press Start again."));
             source.Items.Add(Button("Agent\nCursors", "T3CURSORS", "cursors", true,
                 $"Show what each AI app does in {Host}: its goal, the current step, the last calls and the entities it touched. " +
                 "Pause AI changes at any time. Press again to turn it off."));
-            source.Items.Add(Button("Connect\nAI", "T3MCPCONNECT", "connect", true,
-                $"Add this {Host} to Claude Desktop, Claude Code, Codex, Cursor, VS Code, Gemini CLI, Windsurf and Antigravity in one click, " +
-                "or check what is connected."));
-            // Status, MCP Connection and Reload stacked, as on Revit's panel
-            var row = new RibbonRowPanel();
-            row.Items.Add(Button("Status", "T3MCPSTATUS", "status", false,
-                "Server status: port, tools, calls, the call queue, Agent Cursors and the log folder."));
-            row.Items.Add(new RibbonRowBreak());
-            row.Items.Add(Button("MCP Connection", "T3MCPSETTINGS", "settings", false,
-                "MCP Connection: connect this add-in to AI apps (Claude, Codex, Cursor, VS Code, Gemini...) and check their status. " +
-                $"Settings tab: what they may do in this {Host} (read only, change, or everything), blocked tools, the wait for a turn, " +
-                $"the audit log and the start with {Host}."));
-            row.Items.Add(new RibbonRowBreak());
-            row.Items.Add(Button("Reload", "T3MCPRELOAD", "reload", false,
-                $"Load T3LabCAD.Core.dll again after an update, without restarting {Host}."));
-            source.Items.Add(row);
+            source.Items.Add(Button("MCP\nConnection", "T3MCPSETTINGS", "settings", true,
+                "MCP Connection: connect this add-in to AI apps (Claude, Codex, Cursor, VS Code, Gemini...) with one button and check " +
+                "their status. Details: the MCP server's status and the log folder. Settings tab: what AI apps may do in this " +
+                $"{Host} (read only, change, or everything), blocked tools, the wait for a turn, the audit log and the start with {Host}."));
+            source.Items.Add(Button("Update", "T3MCPUPDATE", "reload", true,
+                "Update to the latest version: when GitHub has a newer release it asks first, then installs it for your user. " +
+                $"Otherwise it reloads the MCP server (T3LabCAD.Core.dll) without restarting {Host}, and starts it if it was off."));
             tab.Panels.Add(new RibbonPanel { Source = source });
         }
 

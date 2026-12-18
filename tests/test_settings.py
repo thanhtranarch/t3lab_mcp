@@ -222,6 +222,17 @@ def main():
           "OLD  Cursor" in text and "old bridge path" in text and "/h/.cursor/mcp.json" in text and "last run: registered" in text
           and "Codex" not in text, text)
     check("Details: nothing found says so", s.details_text({}) == "No AI app found on this PC")
+    up = {"bridge": "1.1.0", "tier": "trusted", "queue_wait_s": 45,
+          "instances": [{"port": 48910, "calls": 3, "queue": {"busy": False, "waiting": 1}, "authorized": True}]}
+    text = s.server_text(host, up, appdata)
+    check("Details: the MCP server (the old Status button): port, calls, queue, bridge, log folder",
+          "running - port 48910" in text and "3 calls" in text and "1 waiting" in text and "bridge 1.1.0" in text
+          and os.path.join(appdata, s.HOSTS[host]["folder"], "logs") in text, text)
+    check("Details: a server not running says so", "is not running" in s.server_text(host, {"instances": []}, appdata))
+    check("Details: status not read says so", "not read" in s.server_text(host, None, appdata))
+    status = s.read_server(host)
+    check("read_server: bridge.py status read (no {} running here)".format(host),
+          isinstance(status, dict) and status.get("bridge") and not status.get("instances"), status)
     check("the Python search finds this one, register_mcp.py is found", s.register_script(host) and
           os.path.normcase(s._console(sys.executable)) in [os.path.normcase(p) for p in s.find_pythons(host)])
     check("the tier lines read as sentences", all(s.tier_line(host, t)[:1].isupper() for t in s.TIERS))

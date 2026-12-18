@@ -5,7 +5,7 @@
 Zip layout, read by install.ps1 and by T3Lab's MCP Control (Connect installs it; nothing else may sit at the top):
     T3LabCAD.bundle/PackageContents.xml
     T3LabCAD.bundle/Contents/<R24|R25|R26>/T3LabCAD.Loader.dll, T3LabCAD.Core.dll
-    T3LabCAD/bridge.py, T3LabCAD/t3lab_agent_bar.py, T3LabCAD/t3lab_mcp_settings.py, T3LabCAD/tools_snapshot.json, T3LabCAD/t3lab-host.json, T3LabCAD/register_mcp.py (Connect AI)
+    T3LabCAD/bridge.py, T3LabCAD/t3lab_agent_bar.py, T3LabCAD/t3lab_mcp_settings.py, T3LabCAD/t3lab_update.py, T3LabCAD/tools_snapshot.json, T3LabCAD/t3lab-host.json, T3LabCAD/register_mcp.py (MCP Connection)
     manifest.json   {"name", "version", "series": {...}, "bundle", "bridge"}
 
 Standard library only.
@@ -46,7 +46,8 @@ def entries(configuration="Release"):
     out.append((os.path.join(ROOT, "bridge", "t3lab_cad_bridge.py"), "T3LabCAD/bridge.py"))
     out.append((os.path.join(ROOT, "bridge", "t3lab_agent_bar.py"), "T3LabCAD/t3lab_agent_bar.py"))     # bridge.py bar
     out.append((os.path.join(ROOT, "bridge", "t3lab_mcp_settings.py"), "T3LabCAD/t3lab_mcp_settings.py"))   # MCP Connection
-    out.append((os.path.join(ROOT, "scripts", "register_mcp.py"), "T3LabCAD/register_mcp.py"))   # the ribbon's Connect AI runs it
+    out.append((os.path.join(ROOT, "bridge", "t3lab_update.py"), "T3LabCAD/t3lab_update.py"))   # Update
+    out.append((os.path.join(ROOT, "scripts", "register_mcp.py"), "T3LabCAD/register_mcp.py"))   # MCP Connection (Connect all) runs it
     snapshot = os.path.join(ROOT, "bridge", "tools_snapshot.json")
     if os.path.isfile(snapshot):
         out.append((snapshot, "T3LabCAD/tools_snapshot.json"))

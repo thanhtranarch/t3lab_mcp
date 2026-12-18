@@ -70,9 +70,9 @@ The script:
 2. Copies the bundle to `%APPDATA%\Autodesk\ApplicationPlugins\T3LabCAD.bundle` (a trusted location AutoCAD loads at start).
 3. Copies the bridge to `%APPDATA%\T3LabCAD\bridge.py`.
 4. Adds `t3lab-cad-mcp` to `claude_desktop_config.json` (backed up first) with `register_mcp.py`. `-ClaudeCode` also registers
-   it with Claude Code. Other AI apps: **Connect AI** in AutoCAD.
+   it with Claude Code. Other AI apps: **MCP Connection › Connect all** in AutoCAD.
 
-Then **restart Claude Desktop**. In AutoCAD type `T3MCPSTATUS` (or press **Status**) to check; the same lines as the Status of T3Lab Revit MCP:
+Then **restart Claude Desktop**. In AutoCAD type `T3MCPSTATUS` (or open **MCP Connection › Details**) to check; the same lines as the status of T3Lab Revit MCP:
 
 ```
 T3Lab CAD MCP v1.1.0: listening on 127.0.0.1:48900
@@ -91,7 +91,7 @@ The installer adds the server `t3lab-cad-mcp` to every AI app it finds on this P
 To connect again, check or remove later:
 
 - **MCP Connection › Connect** (see [MCP Connection](#mcp-connection))
-- **Add-ins › T3Lab MCP › Connect AI** in AutoCAD, or the command `T3MCPCONNECT` (*Check* only checks)
+- the command `T3MCPCONNECT` in AutoCAD (*Check* only checks)
 - `python -I "%APPDATA%\T3LabCAD\bridge.py" connect [--check [--json]] [--remove] [--clients=a,b] [--dry-run] [--force]`
 
 Any other MCP client: add this entry to its MCP config (**MCP Connection › Connect › Copy config** gives it with the real paths of this PC):
@@ -109,16 +109,20 @@ Any other MCP client: add this entry to its MCP config (**MCP Connection › Con
 
 ## In AutoCAD
 
-The add-in makes no tab of its own: its buttons sit in the **T3Lab MCP** panel of AutoCAD's own **Add-ins** tab. Same
-buttons, order, icons (T3 Space Line of t3lab-revit-api, light / dark with `COLORTHEME`) and words as
-[T3Lab Revit MCP](https://github.com/thanhtranarch/t3lab_mcp-revit) on Revit's Add-Ins tab.
+The add-in makes no tab of its own: its three buttons sit in the **T3Lab MCP** panel of AutoCAD's own **Add-ins** tab, in this
+order. Same buttons, order, icons (ink + cyan glass, light / dark with `COLORTHEME`) and words as
+[T3Lab Revit MCP](https://github.com/thanhtranarch/t3lab_mcp-revit) on Revit's Add-Ins tab. The MCP server starts with AutoCAD.
 
 | Button | Command | What it does |
 |---|---|---|
-| **Start / Stop** | `T3MCP` | Starts or stops the MCP server. Stopped stays stopped at the next AutoCAD start (`%APPDATA%\T3LabCAD\autostart.off`) until you press Start (`T3MCPSTART` / `T3MCPSTOP` also work) |
 | **Agent Cursors** | `T3CURSORS` | Shows or hides the AI activity palette (starts the server if it is stopped) |
-| **Connect AI** | `T3MCPCONNECT` | Adds AutoCAD to every AI app on this PC, or *Check* only checks. Runs `register_mcp.py` (the same as Revit's) in a console window |
-| **Status** · **MCP Connection** · **Reload** | `T3MCPSTATUS` · `T3MCPSETTINGS` · `T3MCPRELOAD` | Port, tools, calls, queue, Agent Cursors, log · [MCP Connection](#mcp-connection) · loads `T3LabCAD.Core.dll` again after an update |
+| **MCP Connection** | `T3MCPSETTINGS` | [MCP Connection](#mcp-connection): connect the AI apps with one button, their status; **Details**: the server's status and **Open log folder**; Settings tab: what AI apps may do, start with AutoCAD |
+| **Update** | `T3MCPUPDATE` | A newer release on GitHub: asks *Update to X.Y.Z? (installed A.B.C)*, and only on **Yes** downloads it (SHA-256 checked) and installs it for your user in a console window; restart AutoCAD afterwards. Nothing newer, no release, or offline: reloads the MCP server (`T3LabCAD.Core.dll` again, started if it was off) and says *You have the latest version (A.B.C). MCP server reloaded.* / *Couldn't check for updates (offline). MCP server reloaded.* |
+
+The buttons of 1.1.0 and before are typed commands now: **Start / Stop** `T3MCP` (`T3MCPSTART` / `T3MCPSTOP`; stopped stays
+stopped at the next AutoCAD start until you start it, `%APPDATA%\T3LabCAD\autostart.off`), **Connect AI** `T3MCPCONNECT`
+(also MCP Connection › **Connect all**), **Status** `T3MCPSTATUS` (also MCP Connection › **Details**), **Reload** `T3MCPRELOAD`
+(also **Update**).
 
 | Part | Role |
 |---|---|
@@ -285,13 +289,14 @@ Everything you can do in AutoCAD also works from a shell (`B` = `python -I "%APP
 
 | Action | AutoCAD (Add-ins › T3Lab MCP · typed command) | Command line | MCP tool |
 |---|---|---|---|
-| Start / stop the server | Start / Stop · `T3MCP` (`T3MCPSTART`, `T3MCPSTOP`) | — (`B status` says whether it runs) | — |
+| Start / stop the server | (starts with AutoCAD) · Update · `T3MCP` (`T3MCPSTART`, `T3MCPSTOP`) | — (`B status` says whether it runs) | — |
 | Agent Cursors | Agent Cursors · `T3CURSORS` | `B cursors status\|on\|pause` | `agent_cursors` (status · on · pause) |
 | Turn Agent Cursors off · Resume | buttons on the palette / `T3CURSORS` | — (you only) | — (you only) |
-| Connect AI apps | Connect AI · `T3MCPCONNECT` | `B connect [--check [--json]] [--remove]` | — |
+| Connect AI apps | MCP Connection › Connect all · `T3MCPCONNECT` | `B connect [--check [--json]] [--remove]` | — |
 | MCP Connection | MCP Connection · `T3MCPSETTINGS` | `B settings` (window) · `B settings show` · `B settings set tier=read ...` | — (you only) |
-| Status | Status · `T3MCPSTATUS` | `B status` | `get_status` |
-| Reload the core | Reload · `T3MCPRELOAD` | `B reload` | `reload_addin` |
+| Status | MCP Connection › Details · `T3MCPSTATUS` | `B status` | `get_status` |
+| Reload the core | Update (when nothing is newer) · `T3MCPRELOAD` | `B reload` | `reload_addin` |
+| Update to the latest version | Update · `T3MCPUPDATE` | `B update` (asks) · `B update --check` | — (you only) |
 | Any tool | — | `B call <tool> --param=value` | the tool itself |
 | Check exported files | — | `B verify <file\|folder> --expect=N` | — |
 
@@ -343,7 +348,7 @@ Every T3Lab MCP can run on the same PC, and T3Lab (pyRevit) too. Nothing is shar
 | T3Lab (pyRevit, t3lab-revit-api) | `t3lab-revit` | 48884–48894 | `%APPDATA%\T3LabAI` | `T3LAB_*` |
 
 **With T3Lab (pyRevit, t3lab-revit-api):** its MCP Control › Connect installs **this same package** (`T3LabCAD.zip` of the
-latest release) and writes the same entry `t3lab-cad-mcp` = `python -I %APPDATA%\T3LabCAD\bridge.py` as Connect AI here, so
+latest release) and writes the same entry `t3lab-cad-mcp` = `python -I %APPDATA%\T3LabCAD\bridge.py` as Connect all here, so
 whichever writes last is right. The old name `t3lab-autocad` is replaced by both sides on the next Connect, only when that
 entry runs this bridge. This holds because of:
 

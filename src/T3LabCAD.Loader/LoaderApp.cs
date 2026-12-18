@@ -1,3 +1,4 @@
+using System.Windows;
 using Autodesk.AutoCAD.Runtime;
 
 [assembly: ExtensionApplication(typeof(T3LabCAD.Loader.LoaderApp))]
@@ -15,7 +16,7 @@ namespace T3LabCAD.Loader
                 try { CoreHost.Start(); }
                 catch (System.Exception ex) { CoreHost.Write("T3Lab CAD MCP: the server did not start: " + CoreHost.Unwrap(ex).Message); }
             }
-            else CoreHost.Write("T3Lab CAD MCP is stopped (stopped last time). Start / Stop on the Add-ins tab, or T3MCP, starts it.");
+            else CoreHost.Write("T3Lab CAD MCP is off (start with AutoCAD is off in MCP Connection). Update on the Add-ins tab, or T3MCPSTART, starts it.");
 
             try { T3Ribbon.Init(); }
             catch (System.Exception ex) { CoreHost.Write("T3Lab CAD MCP: ribbon panel not created: " + ex.Message); }
@@ -29,15 +30,16 @@ namespace T3LabCAD.Loader
     }
 
     /// <summary>
-    /// The same flow as T3Lab Revit MCP's ribbon: Start / Stop toggles the server and a stopped server stays stopped at the
-    /// next AutoCAD start; Agent Cursors starts the server when needed; Connect AI adds AutoCAD to every AI app found.
+    /// The same flow as T3Lab Revit MCP's ribbon: Agent Cursors (starts the server when needed), MCP Connection, Update. The
+    /// commands of the buttons the ribbon had before stay for typing: T3MCP / T3MCPSTART / T3MCPSTOP (a stopped server stays
+    /// stopped at the next AutoCAD start), T3MCPCONNECT, T3MCPSTATUS, T3MCPRELOAD.
     /// </summary>
     public sealed class Commands
     {
         const string Stopped = "T3Lab CAD MCP: server stopped. AI apps can no longer reach this AutoCAD.\n" +
                                "It stays off at the next AutoCAD start until you press Start again.";
 
-        /// <summary>Start / Stop (ribbon).</summary>
+        /// <summary>Start / Stop (typed; the ribbon button is gone).</summary>
         [CommandMethod("T3LAB", "T3MCP", CommandFlags.Modal)]
         public void StartStop() => Guard(() =>
         {
@@ -60,7 +62,7 @@ namespace T3LabCAD.Loader
             CoreHost.Write(Stopped);
         });
 
-        /// <summary>Connect AI (ribbon): the AI apps found on this PC get the t3lab-cad-mcp server.</summary>
+        /// <summary>Connect AI (typed; on the ribbon: MCP Connection > Connect all): the AI apps found on this PC get the t3lab-cad-mcp server.</summary>
         [CommandMethod("T3LAB", "T3MCPCONNECT", CommandFlags.Modal)]
         public void ConnectAi() => Guard(Connect.Run);
 
@@ -72,9 +74,13 @@ namespace T3LabCAD.Loader
         [CommandMethod("T3LAB", "T3MCPSTATUS", CommandFlags.Modal)]
         public void Status() => CoreHost.Write(CoreHost.Status());
 
-        /// <summary>Loads T3LabCAD.Core.dll again from the bundle folder (after a rebuild + install).</summary>
+        /// <summary>Loads T3LabCAD.Core.dll again from the bundle folder (after a rebuild + install); the ribbon's Update does it too.</summary>
         [CommandMethod("T3LAB", "T3MCPRELOAD", CommandFlags.Modal)]
         public void Reload() => Guard(CoreHost.Reload);
+
+        /// <summary>Update (ribbon): a newer release asks first and installs after Yes; otherwise the MCP server reloads (UpdateFlow).</summary>
+        [CommandMethod("T3LAB", "T3MCPUPDATE", CommandFlags.Modal)]
+        public void Update() => Guard(UpdateFlow.Run);
 
         /// <summary>Agent Cursors on / off: the bar (and, if chosen, the pointers on the drawing) that show what AI apps do.</summary>
         [CommandMethod("T3LAB", "T3CURSORS", CommandFlags.Modal)]
@@ -88,6 +94,45 @@ namespace T3LabCAD.Loader
         {
             try { action(); }
             catch (System.Exception ex) { CoreHost.Write("T3Lab CAD MCP: " + CoreHost.Unwrap(ex).Message); }
+        }
+    }
+
+    /// <summary>
+    /// Update (T3MCPUPDATE, ribbon): t3lab_update.py through T3Update (same file as T3Lab Revit MCP's). A newer release on GitHub
+    /// asks "Update to X.Y.Z? (installed A.B.C)" and, on Yes only, installs it in a console window; No changes nothing. With nothing
+    /// newer, no release, or no network, the MCP server reloads (started if it was off) and the command line says so.
+    /// </summary>
+    internal static class UpdateFlow
+    {
+        const string Title = "T3Lab CAD MCP: Update";
+
+        internal static void Run()
+        {
+            string python = Connect.FindPython();
+            var info = T3Update.Check(python, Settings.DataDir, "AutoCAD", out string why);
+            if (T3Update.Get(info, "state") == "update")
+            {
+                string latest = T3Update.Get(info, "latest"), page = T3Update.Get(info, "page");
+                bool installable = T3Update.Get(info, "installable") == "1" && T3Update.IsVersion(latest);
+                MessageBoxResult answer = MessageBox.Show(T3Update.Get(info, "headline") + "\n\n" + T3Update.Get(info, "plan") +
+                    (installable ? "" : "\n\nOpen the release page?"), Title, MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
+                if (answer != MessageBoxResult.Yes) return;   // No: nothing changes
+                if (installable)
+                {
+                    T3Update.Install(python, Settings.DataDir, "AutoCAD", latest);
+                    CoreHost.Write("T3Lab CAD MCP: the update to " + latest + " runs in its own window and says Done when it has finished. " +
+                                   "Then restart AutoCAD: it keeps the loader it loaded until it closes.");
+                }
+                else if (T3Update.PageOk(page, "t3lab_mcp-cad")) T3Update.OpenPage(page);
+                return;
+            }
+            string head = info == null ? "Couldn't check for updates (" + why + ")." : T3Update.Get(info, "headline");
+            try
+            {
+                CoreHost.Reload();
+                CoreHost.Write("T3Lab CAD MCP: " + head + " MCP server reloaded.");
+            }
+            catch (System.Exception ex) { CoreHost.Write("T3Lab CAD MCP: " + head + " The MCP server did not reload: " + CoreHost.Unwrap(ex).Message); }
         }
     }
 
