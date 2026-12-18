@@ -55,7 +55,7 @@ ends with one JSON line from the bridge: `"revit_running": true` once Revit is o
 
 Call the tool `get_revit_context` (server `t3lab-revit-mcp`). It returns the Revit version, the open models, the
 active view and the levels. If it says *not reachable*: Revit is closed, or the add-in did not load — ask the user to
-open Revit and look for the **T3Lab MCP** panel on the **Add-Ins** tab; **Status** there shows the port and the log folder
+open Revit and look for the **T3Lab MCP** panel on the **Add-Ins** tab; **MCP Connection › Details** there shows the server's port and **Open log folder**
 (`%APPDATA%\T3LabRevit\logs`).
 
 ## Using the tools well

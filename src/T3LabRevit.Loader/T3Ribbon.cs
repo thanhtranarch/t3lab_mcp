@@ -5,9 +5,10 @@ using Autodesk.Revit.UI;
 namespace T3LabRevit.Loader
 {
     /// <summary>
-    /// Panel "T3Lab MCP" on Revit's own Add-Ins tab (owner's request, 2026-11-27: no tab of our own). Same buttons, order,
-    /// names, icons (T3Icons) and tooltips as T3Lab CAD MCP's panel on AutoCAD's Add-ins tab:
-    /// [Start / Stop] [Agent Cursors] [Connect AI] [Status | Settings | Reload].
+    /// Panel "T3Lab MCP" on Revit's own Add-Ins tab (owner's request, 2026-11-27: no tab of our own). Three large buttons, in the
+    /// owner's order (2026-12-18): [Agent Cursors] [MCP Connection] [Update]; icons option E (T3Icons). Same buttons, order,
+    /// names, icons and tooltips as T3Lab CAD MCP's panel on AutoCAD's Add-ins tab. Start / Stop, Connect AI, Status and Reload
+    /// are gone from the ribbon: the server starts with Revit, Connect and Status live in MCP Connection, Reload is Update.
     /// </summary>
     internal static class T3Ribbon
     {
@@ -23,27 +24,16 @@ namespace T3LabRevit.Loader
             RibbonPanel panel = app.CreateRibbonPanel(Tab.AddIns, PanelName);
             string dll = typeof(T3Ribbon).Assembly.Location;
 
-            Add(panel, Button(dll, "t3mcp_startstop", "Start /\nStop", typeof(StartStopCommand), "power",
-                $"Start or stop the MCP server that lets AI apps (Claude, ChatGPT / Codex, Cursor, Gemini...) work in this {Host}. " +
-                $"Stopped, it stays stopped at the next {Host} start until you press Start again."));
             Add(panel, Button(dll, "t3mcp_cursors", "Agent\nCursors", typeof(AgentCursorsCommand), "cursors",
                 $"Show what each AI app does in {Host}: its goal, the current step, the last calls and the elements it touched. " +
                 "Pause AI changes at any time. Press again to turn it off."));
-            Add(panel, Button(dll, "t3mcp_connect", "Connect\nAI", typeof(ConnectCommand), "connect",
-                $"Add this {Host} to Claude Desktop, Claude Code, Codex, Cursor, VS Code, Gemini CLI, Windsurf and Antigravity in one click, " +
-                "or check what is connected."));
-
-            PushButtonData status = Button(dll, "t3mcp_status", "Status", typeof(StatusCommand), "status",
-                "Server status: port, tools, calls, the call queue, Agent Cursors and the log folder.");
-            PushButtonData settings = Button(dll, "t3mcp_settings", "Settings", typeof(SettingsCommand), "settings",
-                $"MCP Settings: connect AI apps and choose what they may do in this {Host} (read only, change, or everything), " +
-                $"blocked tools, the wait for a turn, the audit log and the start with {Host}.");
-            PushButtonData reload = Button(dll, "t3mcp_reload", "Reload", typeof(ReloadCommand), "reload",
-                $"Load T3LabRevit.Core.dll again after an update, without restarting {Host}.");
-            IList<RibbonItem> stacked = panel.AddStackedItems(status, settings, reload);
-            if (stacked != null)
-                foreach (RibbonItem item in stacked)
-                    if (item is PushButton b && IconOf.TryGetValue(b.Name, out string icon)) Buttons.Add(new KeyValuePair<PushButton, string>(b, icon));
+            Add(panel, Button(dll, "t3mcp_settings", "MCP\nConnection", typeof(SettingsCommand), "settings",
+                "MCP Connection: connect this add-in to AI apps (Claude, Codex, Cursor, VS Code, Gemini...) with one button and check " +
+                "their status. Details: the MCP server's status and the log folder. Settings tab: what AI apps may do in this " +
+                $"{Host} (read only, change, or everything), blocked tools, the wait for a turn, the audit log and the start with {Host}."));
+            Add(panel, Button(dll, "t3mcp_update", "Update", typeof(UpdateCommand), "reload",
+                "Update to the latest version: when GitHub has a newer release it asks first, then installs it for your user. " +
+                $"Otherwise it reloads the MCP server (T3LabRevit.Core.dll) without restarting {Host}, and starts it if it was off."));
             WatchTheme(app);
         }
 

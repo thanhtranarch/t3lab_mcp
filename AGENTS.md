@@ -23,15 +23,18 @@ Rules:
   description (`Json.Schema` turns `'` into `"`): `python scripts/gen_tools_snapshot.py --check` catches it.
 - After adding or changing a tool: `python scripts/gen_tools_snapshot.py` (the bridge lists the snapshot while Revit is closed).
 - Gates (CI runs them all): build every year (Core, Loader, Scripting) with `-warnaserror`, `python -I scripts/gen_tools_snapshot.py --check`,
-  `python -I tests/smoke_bridge.py`, `python -I tests/test_register.py`, `python -I tests/test_settings.py`, `dotnet run --project tests/preview_test`,
+  `python -I tests/smoke_bridge.py`, `python -I tests/test_register.py`, `python -I tests/test_settings.py`, `python -I tests/test_update.py`, `dotnet run --project tests/preview_test`,
   and the Windows install job. After changing `Conductor.cs`: `dotnet run --project tests/conductor_test` (the queue's ordering,
   deadline and one-holder rule, no Revit needed).
 - Every tool declares where it can run (`scope:` in `Registry.Add`): `ToolScope.Any` (default: any open model, also one opened
   in the background, pinned with `revit_document`) or `ToolScope.Active` (the UI: selection, the active view, the Python
   engine). Use `c.ActiveView` (null outside the active model) and `c.RequireUi(...)` / `c.SelectedIds()` for a branch that needs
   the UI, never `c.UiDoc` in an Any tool: `python -I scripts/check_tool_scopes.py` (CI) proves it.
-- The bridge is also a command line (`bridge.py help`: status, tools, help, call, cursors, bar, reload, connect, settings, verify); every
-  ribbon action has one. A new action gets a CLI command and, unless it is the user's (Agent Cursors off / Resume, MCP Settings), an MCP tool.
+- The bridge is also a command line (`bridge.py help`: status, tools, help, call, cursors, bar, reload, connect, settings, update, verify); every
+  ribbon action has one. A new action gets a CLI command and, unless it is the user's (Agent Cursors off / Resume, MCP Connection, Update), an MCP tool.
+- Ribbon: three large buttons, in this order: Agent Cursors, MCP Connection, Update (owner, 2026-12-18). Icons are PNGs
+  embedded from `src/T3LabRevit.Loader/Icons` (option E, light / night). Update = `bridge/t3lab_update.py` (shared by all five
+  repos, with `tests/test_update.py`): asks before it downloads or installs, else reloads the server.
 - Error results an agent acts on are JSON `{error_code, message, retryable, nothing_ran, hint}` (add-in: `revit_busy`,
   `paused_by_user`, `needs_active_document`, `stale_preview` (with `reason`), `dry_run_unsupported`; bridge: `tier_denied`,
   `tool_denied`, `revit_not_running`, `timeout`, `bridge_error`, `unauthorized`). Keep the codes stable.
@@ -46,9 +49,9 @@ Rules:
 - `bridge/t3lab-host.json` is the host descriptor T3Lab Harness reads (ports, health app, data folder, server name, `--agent` / `--lane` variables, execute tools). It ships in the release zip and next to `bridge.py`. Change it with the bridge constants it mirrors: `python -I tests/test_host_descriptor.py` (CI) checks they match. `tests/test_host_descriptor.py` is the same file in all five repos.
 - Shared with [T3Lab CAD MCP](https://github.com/thanhtranarch/t3lab_mcp-cad), the same file but for the namespace:
   `Core/Conductor.cs`, `Core/T3Style.cs` (bar palettes, action / agent colours, every word on the Agent Cursors bar) and
-  `Loader/T3Icons.cs` (ribbon icons, T3 Space Line of t3lab-revit-api). The ribbon (buttons, order, tooltips), the bar
+  `Loader/T3Icons.cs` (ribbon icons, PNG resources), `Loader/T3Update.cs` (the Update button). The ribbon (buttons, order, tooltips), the bar
   layout and the Status lines match too. Change both repos together.
-- Shared by all five T3Lab MCPs (Revit, CAD, SketchUp, Archicad, Tekla; change them together, see `docs/agent-cursors-ui.md`): the `# activity (T3Lab Agent Bar)` block in the bridge (only `HOST` differs), `bridge/t3lab_agent_bar.py`, `bridge/t3lab_mcp_settings.py` + `tests/test_settings.py`, the bar rows in `T3Style` (FeedSize / FeedShown / FilesMax / FilesShown), the cursor-on-model numbers in `T3Style` with `Core/CursorLayout.cs` (same rules as `T3Style.layout` in SketchUp and `cursor_layout()` in the Agent Bar; `tests/cursor_layout_cases.json` + `tests/test_cursor_layout.py`, docs §8) and the version (1.1.0 for every T3Lab MCP).
+- Shared by all five T3Lab MCPs (Revit, CAD, SketchUp, Archicad, Tekla; change them together, see `docs/agent-cursors-ui.md`): the `# activity (T3Lab Agent Bar)` block in the bridge (only `HOST` differs), `bridge/t3lab_agent_bar.py`, `bridge/t3lab_mcp_settings.py` + `tests/test_settings.py`, `bridge/t3lab_update.py` + `tests/test_update.py`, the bar rows in `T3Style` (FeedSize / FeedShown / FilesMax / FilesShown), the cursor-on-model numbers in `T3Style` with `Core/CursorLayout.cs` (same rules as `T3Style.layout` in SketchUp and `cursor_layout()` in the Agent Bar; `tests/cursor_layout_cases.json` + `tests/test_cursor_layout.py`, docs §8) and the version (1.1.0 for every T3Lab MCP).
 - Runs side by side with T3Lab (pyRevit, t3lab-revit-api) in the same Revit: keep our server name `t3lab-revit-mcp`, ports
   48910-48918, `%APPDATA%\T3LabRevit`, env vars `T3LABREVIT_*` (theirs: `t3lab-revit`, 48884-48894, `T3LabAI`, `T3LAB_*`).
   Connect AI never touches another server's entry. An `AssemblyResolve` handler answers only for our own DLLs
