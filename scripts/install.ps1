@@ -83,8 +83,9 @@ Step "Bridge -> $data\bridge.py"
 New-Item -ItemType Directory -Force $data | Out-Null
 Copy-Item "$root\bridge\t3lab_cad_bridge.py" "$data\bridge.py" -Force
 Copy-Item "$root\bridge\t3lab_agent_bar.py" "$data\t3lab_agent_bar.py" -Force   # T3Lab Agent Bar: bridge.py bar
-Copy-Item "$root\bridge\t3lab_mcp_settings.py" "$data\t3lab_mcp_settings.py" -Force   # MCP Settings: bridge.py settings, ribbon Settings
-Copy-Item "$root\scripts\register_mcp.py" "$data\register_mcp.py" -Force   # Connect AI on the ribbon runs it
+Copy-Item "$root\bridge\t3lab_mcp_settings.py" "$data\t3lab_mcp_settings.py" -Force   # MCP Connection: bridge.py settings, ribbon MCP Connection
+Copy-Item "$root\bridge\t3lab_update.py" "$data\t3lab_update.py" -Force   # Update: ribbon Update, bridge.py update
+Copy-Item "$root\scripts\register_mcp.py" "$data\register_mcp.py" -Force   # MCP Connection (Connect all) runs it
 if (Test-Path "$root\bridge\tools_snapshot.json") { Copy-Item "$root\bridge\tools_snapshot.json" "$data\tools_snapshot.json" -Force }
 if (Test-Path "$root\bridge\t3lab-host.json") { Copy-Item "$root\bridge\t3lab-host.json" "$data\t3lab-host.json" -Force }   # host descriptor (T3Lab Harness)
 
@@ -113,7 +114,7 @@ if ($ClaudeCode) {
     Step "Claude Code (user scope)"
     & $Python -I "$data\register_mcp.py" --bridge $bridgePath --python $Python --clients claude-code
 }
-Write-Host "  Other AI apps (Codex, Cursor, VS Code, Gemini CLI, Windsurf, Antigravity): Connect AI on the Add-ins tab in AutoCAD."
+Write-Host "  Other AI apps (Codex, Cursor, VS Code, Gemini CLI, Windsurf, Antigravity): MCP Connection on the Add-ins tab in AutoCAD."
 
 Step "Done"
 if ($restartNeeded) {

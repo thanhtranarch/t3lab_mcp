@@ -10,7 +10,7 @@ using AcApp = Autodesk.AutoCAD.ApplicationServices.Application;
 namespace T3LabCAD.Loader
 {
     /// <summary>
-    /// Connect AI (T3MCPCONNECT, ribbon): runs %APPDATA%\T3LabCAD\register_mcp.py in a console the user can read, for every AI
+    /// Connect AI (T3MCPCONNECT; MCP Connection > Connect all does the same): runs %APPDATA%\T3LabCAD\register_mcp.py in a console the user can read, for every AI
     /// app found (Claude Desktop, Claude Code, Codex, Cursor, VS Code, Gemini CLI, Windsurf, Antigravity) or as a check that
     /// changes nothing. Same script, clients and choices as T3Lab Revit MCP's Connect AI button.
     /// </summary>
@@ -58,7 +58,7 @@ namespace T3LabCAD.Loader
         }
 
         /// <summary>
-        /// Settings (T3MCPSETTINGS, ribbon): %APPDATA%\T3LabCAD\t3lab_mcp_settings.py with pythonw (no console behind it).
+        /// MCP Connection (T3MCPSETTINGS, ribbon; called Settings before): %APPDATA%\T3LabCAD\t3lab_mcp_settings.py with pythonw (no console behind it).
         /// Returns the line for the command line.
         /// </summary>
         internal static string OpenSettings()
@@ -74,13 +74,13 @@ namespace T3LabCAD.Loader
                 {
                     UseShellExecute = false, CreateNoWindow = true,
                 });
-                return "T3Lab CAD MCP: MCP Settings opened in its own window.";
+                return "T3Lab CAD MCP: MCP Connection opened in its own window.";
             }
-            catch (Exception ex) { return "T3Lab CAD MCP: could not open MCP Settings: " + ex.Message; }
+            catch (Exception ex) { return "T3Lab CAD MCP: could not open MCP Connection: " + ex.Message; }
         }
 
         /// <summary>A real python.exe (the client configs keep its path): PATH, per-user / all-users installs, the py launcher, the Store.</summary>
-        static string FindPython()
+        internal static string FindPython()
         {
             var candidates = new List<string>();
             foreach (string dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';'))

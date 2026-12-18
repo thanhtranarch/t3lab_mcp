@@ -13,4 +13,9 @@
     <Reference Include="System.Xaml" />
     <Reference Include="WindowsBase" />
   </ItemGroup>
+
+  <!-- Ribbon icons (T3Icons.cs): T3Icons.mcp-<name>-<16|32>-<light|night>.png -->
+  <ItemGroup>
+    <EmbeddedResource Include="Icons/*.png" LogicalName="T3Icons.%(Filename)%(Extension)" />
+  </ItemGroup>
 </Project>
