@@ -533,12 +533,15 @@ def run():
     def P():
         return DARK if state["dark"] else LIGHT
 
-    # the header: the wordmark, the summary and a round close button; no orange but the wordmark's dot
+    # the header: the wordmark, "Agent Cursors", the summary and a round close button; no orange but the wordmark's dot.
+    # This is the bar of Archicad and Tekla (and SketchUp's look): the heading stays (his choice, 2026-12-18); only the
+    # AutoCAD palette drops it, because its caption already says it
     header = tk.Frame(root)
     header.pack(fill="x", padx=14, pady=(12, 6))
     mark = tk.Canvas(header, width=54, height=WM_PX + 2, highlightthickness=0, bd=0)
     mark.pack(side="left")
-    title = tk.Label(header, text="", font=f_head, anchor="w")   # kept for theming; "Agent Cursors" is in the caption
+    title = tk.Label(header, text=HEADING, font=f_head, anchor="w")
+    title.pack(side="left", padx=(6, 0))
     close = tk.Canvas(header, width=22, height=22, highlightthickness=0, bd=0, cursor="hand2")
     close.pack(side="right")
     close.bind("<Button-1>", lambda e: root.destroy())
