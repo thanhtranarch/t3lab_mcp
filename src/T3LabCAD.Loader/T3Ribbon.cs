@@ -16,7 +16,7 @@ namespace T3LabCAD.Loader
     /// "ACAD."), so it is found by the end of its id, then by title. A timer keeps looking for WatchS after start or a
     /// workspace switch: CUIx tabs can arrive after the ribbon. Only when none has appeared after RetryS does the panel go
     /// on a stand-in tab titled "Add-ins", and it moves to the real tab if that shows up while the timer still runs.
-    /// Same buttons, order, names, icons (T3Icons, option E) and tooltips as T3Lab Revit MCP's panel on Revit's Add-Ins tab, in
+    /// Same buttons, order, names, icons (T3Icons, orange) and tooltips as T3Lab Revit MCP's panel on Revit's Add-Ins tab, in
     /// the owner's order (2026-12-18): [Agent Cursors] [MCP Connection] [Update]. The commands of the old buttons stay for
     /// typing: T3MCP / T3MCPSTART / T3MCPSTOP, T3MCPCONNECT, T3MCPSTATUS, T3MCPRELOAD.
     /// </summary>

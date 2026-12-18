@@ -110,7 +110,7 @@ Any other MCP client: add this entry to its MCP config (**MCP Connection › Con
 ## In AutoCAD
 
 The add-in makes no tab of its own: its three buttons sit in the **T3Lab MCP** panel of AutoCAD's own **Add-ins** tab, in this
-order. Same buttons, order, icons (ink + cyan glass, light / dark with `COLORTHEME`) and words as
+order. Same buttons, order, icons (ink + T3Lab orange, light / dark with `COLORTHEME`) and words as
 [T3Lab Revit MCP](https://github.com/thanhtranarch/t3lab_mcp-revit) on Revit's Add-Ins tab. The MCP server starts with AutoCAD.
 
 | Button | Command | What it does |
