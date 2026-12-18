@@ -396,6 +396,8 @@ $bar = Join-Path $pkg "bridge\t3lab_agent_bar.py"   # T3Lab Agent Bar: bridge.py
 if (Test-Path $bar) { Copy-Item $bar (Join-Path $Data "t3lab_agent_bar.py") -Force }
 $settings = Join-Path $pkg "bridge\t3lab_mcp_settings.py"   # MCP Connection: bridge.py settings, ribbon MCP Connection
 if (Test-Path $settings) { Copy-Item $settings (Join-Path $Data "t3lab_mcp_settings.py") -Force }
+$update = Join-Path $pkg "bridge\t3lab_update.py"   # Update: ribbon Update, bridge.py update
+if (Test-Path $update) { Copy-Item $update (Join-Path $Data "t3lab_update.py") -Force }
 Copy-Item (Join-Path $pkg "scripts\register_mcp.py") (Join-Path $Data "register_mcp.py") -Force
 foreach ($doc in "install.ps1", "Install.cmd", "README.md", "INSTALL_FOR_AI.md") {
     $p = Join-Path $pkg $doc

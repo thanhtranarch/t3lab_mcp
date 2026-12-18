@@ -5,4 +5,9 @@
     <AssemblyName>T3LabRevit.Loader</AssemblyName>
     <RootNamespace>T3LabRevit.Loader</RootNamespace>
   </PropertyGroup>
+
+  <!-- Ribbon icons (T3Icons.cs): T3Icons.mcp-<name>-<16|32>-<light|night>.png -->
+  <ItemGroup>
+    <EmbeddedResource Include="Icons/*.png" LogicalName="T3Icons.%(Filename)%(Extension)" />
+  </ItemGroup>
 </Project>

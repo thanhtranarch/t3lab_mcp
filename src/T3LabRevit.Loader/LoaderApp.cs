@@ -56,60 +56,6 @@ namespace T3LabRevit.Loader
     }
 
     [Transaction(TransactionMode.Manual)]
-    public sealed class StartStopCommand : IExternalCommand
-    {
-        public Result Execute(ExternalCommandData data, ref string message, ElementSet elements)
-        {
-            try
-            {
-                if (CoreHost.Running)
-                {
-                    CoreHost.Stop();
-                    Settings.AutoStart = false;
-                    CoreHost.Show("T3Lab Revit MCP", "Server stopped. AI apps can no longer reach this Revit.\nIt stays off at the next Revit start until you press Start again.");
-                }
-                else
-                {
-                    CoreHost.Start(data.Application);
-                    Settings.AutoStart = true;
-                    Settings.StartError = null;
-                    CoreHost.Show("T3Lab Revit MCP", CoreHost.Status());
-                }
-            }
-            catch (Exception ex) { CoreHost.Show("T3Lab Revit MCP", "Could not start: " + CoreHost.Unwrap(ex).Message); }
-            return Result.Succeeded;
-        }
-    }
-
-    [Transaction(TransactionMode.Manual)]
-    public sealed class StatusCommand : IExternalCommand
-    {
-        public Result Execute(ExternalCommandData data, ref string message, ElementSet elements)
-        {
-            string text = CoreHost.Status();
-            if (!string.IsNullOrEmpty(Settings.StartError)) text += "\n\nLast start error: " + Settings.StartError;
-            var td = new TaskDialog("T3Lab Revit MCP")
-            {
-                MainInstruction = CoreHost.Running ? "MCP server is running" : "MCP server is stopped",
-                MainContent = text,
-                FooterText = "Connect an AI app: Connect AI button, or run install.ps1 -ConnectOnly",
-            };
-            td.AddCommandLink(TaskDialogCommandLinkId.CommandLink1, "Open the log folder");
-            if (td.Show() == TaskDialogResult.CommandLink1)
-            {
-                try
-                {
-                    string logs = Path.Combine(Settings.DataDir, "logs");
-                    Directory.CreateDirectory(logs);
-                    Process.Start(new ProcessStartInfo("explorer.exe", "\"" + logs + "\"") { UseShellExecute = true });
-                }
-                catch { }
-            }
-            return Result.Succeeded;
-        }
-    }
-
-    [Transaction(TransactionMode.Manual)]
     public sealed class AgentCursorsCommand : IExternalCommand
     {
         public Result Execute(ExternalCommandData data, ref string message, ElementSet elements)
@@ -126,54 +72,70 @@ namespace T3LabRevit.Loader
         }
     }
 
+    /// <summary>
+    /// Update (ribbon; Reload before, and Start of the old Start / Stop): a newer release on GitHub (t3lab_update.py, T3Update)
+    /// asks "Update to X.Y.Z? (installed A.B.C)" and, on Yes only, installs it in a console window; No changes nothing. With
+    /// nothing newer, no release, or no network, the MCP server reloads (T3LabRevit.Core.dll again, started if it was off) and
+    /// the dialog says so, with the server's status (what the old Status button showed).
+    /// </summary>
     [Transaction(TransactionMode.Manual)]
-    public sealed class ReloadCommand : IExternalCommand
+    public sealed class UpdateCommand : IExternalCommand
     {
+        const string Title = "T3Lab Revit MCP: Update";
+
         public Result Execute(ExternalCommandData data, ref string message, ElementSet elements)
         {
+            string python = Python.Find();
+            Dictionary<string, string> info = T3Update.Check(python, Settings.DataDir, "Revit", out string why);
+            if (T3Update.Get(info, "state") == "update")
+            {
+                Offer(info, python);
+                return Result.Succeeded;
+            }
+            string head = info == null ? "Couldn't check for updates (" + why + ")." : T3Update.Get(info, "headline");
             try
             {
                 CoreHost.Reload(data.Application);
-                CoreHost.Show("T3Lab Revit MCP", "Core reloaded.\n" + CoreHost.Status());
+                Settings.StartError = null;
+                Say(head, "MCP server reloaded.\n\n" + CoreHost.Status());
             }
-            catch (Exception ex) { CoreHost.Show("T3Lab Revit MCP", "Reload failed: " + CoreHost.Unwrap(ex).Message); }
+            catch (Exception ex)
+            {
+                Settings.StartError = CoreHost.Unwrap(ex).Message;
+                Say(head, "The MCP server did not reload: " + Settings.StartError);
+            }
             return Result.Succeeded;
         }
-    }
 
-    /// <summary>Runs the installer's client step (%APPDATA%\T3LabRevit\install.ps1 -ConnectOnly) in a console the user can read.</summary>
-    [Transaction(TransactionMode.Manual)]
-    public sealed class ConnectCommand : IExternalCommand
-    {
-        public Result Execute(ExternalCommandData data, ref string message, ElementSet elements)
+        static void Offer(Dictionary<string, string> info, string python)
         {
-            string script = Path.Combine(Settings.DataDir, "install.ps1");
-            var td = new TaskDialog("Connect an AI app")
+            string latest = T3Update.Get(info, "latest"), page = T3Update.Get(info, "page");
+            bool installable = T3Update.Get(info, "installable") == "1" && T3Update.IsVersion(latest);
+            var td = new TaskDialog(Title)
             {
-                MainInstruction = "Connect Claude, ChatGPT (Codex), Cursor, VS Code or Gemini to this Revit",
-                MainContent = "This adds the server 't3lab-revit-mcp' to every AI app found on this PC " +
-                              "(config files are backed up first). Restart the AI app afterwards.\n\n" +
-                              "Any AI with a terminal can also do it for you: give it the link\n" +
-                              "https://github.com/thanhtranarch/t3lab_revitmcp and ask it to connect Revit.",
-                CommonButtons = TaskDialogCommonButtons.Cancel,
+                MainInstruction = T3Update.Get(info, "headline"),
+                MainContent = T3Update.Get(info, "plan") + (installable ? "" : "\n\nOpen the release page?"),
+                CommonButtons = TaskDialogCommonButtons.Yes | TaskDialogCommonButtons.No,
+                DefaultButton = TaskDialogResult.No,
             };
-            td.AddCommandLink(TaskDialogCommandLinkId.CommandLink1, "Connect all AI apps found", "Claude Desktop, Claude Code, Codex, Cursor, VS Code, Gemini CLI, Windsurf, Antigravity");
-            td.AddCommandLink(TaskDialogCommandLinkId.CommandLink2, "Check only", "List what is installed and connected, change nothing");
-            TaskDialogResult r = td.Show();
-            if (r != TaskDialogResult.CommandLink1 && r != TaskDialogResult.CommandLink2) return Result.Cancelled;
-            if (!File.Exists(script))
-            {
-                CoreHost.Show("Connect an AI app", "The installer is missing: " + script + "\nRun the one-line install from the README again.");
-                return Result.Succeeded;
-            }
-            string mode = r == TaskDialogResult.CommandLink1 ? "-ConnectOnly" : "-Check";
+            if (td.Show() != TaskDialogResult.Yes) return;   // No: nothing changes
             try
             {
-                Process.Start(new ProcessStartInfo("powershell.exe",
-                    $"-NoProfile -ExecutionPolicy Bypass -NoExit -File \"{script}\" {mode}") { UseShellExecute = true });
+                if (installable)
+                {
+                    T3Update.Install(python, Settings.DataDir, "Revit", latest);
+                    Say("Updating to " + latest, "The update runs in its own window and says Done when it has finished. " +
+                        "Then restart Revit: Revit keeps the add-in it loaded until it closes.");
+                }
+                else if (T3Update.PageOk(page, "t3lab_mcp-revit")) T3Update.OpenPage(page);
             }
-            catch (Exception ex) { CoreHost.Show("Connect an AI app", "Could not start PowerShell: " + ex.Message); }
-            return Result.Succeeded;
+            catch (Exception ex) { Say("Not updated", ex.Message); }
+        }
+
+        static void Say(string instruction, string content)
+        {
+            try { new TaskDialog(Title) { MainInstruction = instruction, MainContent = content }.Show(); }
+            catch (Exception) { /* no UI yet */ }
         }
     }
 

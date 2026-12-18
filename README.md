@@ -81,7 +81,7 @@ Revit 2026+ may ask about an unsigned add-in: choose **Always Load**.
 ```powershell
 # Check (changes nothing): add-in per year, Python, connected AI apps, whether Revit answers
 & "$env:APPDATA\T3LabRevit\install.ps1" -Check
-# Connect the AI apps again only (or Add-Ins > T3Lab MCP > Connect AI in Revit)
+# Connect the AI apps again only (or Add-Ins > T3Lab MCP > MCP Connection > Connect all in Revit)
 & "$env:APPDATA\T3LabRevit\install.ps1" -ConnectOnly
 # Remove everything
 & "$env:APPDATA\T3LabRevit\install.ps1" -Uninstall
@@ -100,7 +100,6 @@ The installer adds the server `t3lab-revit-mcp` to every AI app it finds on this
 To connect again, check or remove later:
 
 - **MCP Connection › Connect** (see [MCP Connection](#mcp-connection))
-- **Add-Ins › T3Lab MCP › Connect AI** in Revit (runs `install.ps1 -ConnectOnly`, or `-Check`)
 - `python -I "%APPDATA%\T3LabRevit\bridge.py" connect [--check [--json]] [--remove] [--clients=a,b] [--dry-run] [--force]`
 
 Any other MCP client: add this entry to its MCP config (**MCP Connection › Connect › Copy config** gives it with the real paths of this PC):
@@ -118,16 +117,20 @@ Any other MCP client: add this entry to its MCP config (**MCP Connection › Con
 
 ## In Revit
 
-The add-in makes no tab of its own: its buttons sit in the **T3Lab MCP** panel of Revit's own **Add-Ins** tab. Same buttons,
-order, icons (T3 Space Line of t3lab-revit-api, light / dark with the Revit 2024+ theme) and words as
-[T3Lab CAD MCP](https://github.com/thanhtranarch/t3lab_mcp-cad) on AutoCAD's Add-ins tab.
+The add-in makes no tab of its own: its three buttons sit in the **T3Lab MCP** panel of Revit's own **Add-Ins** tab, in this
+order. Same buttons, order, icons (ink + cyan glass, light / dark with the Revit 2024+ theme) and words as
+[T3Lab CAD MCP](https://github.com/thanhtranarch/t3lab_mcp-cad) on AutoCAD's Add-ins tab. The MCP server starts with Revit.
 
 | Button | What it does |
 |---|---|
-| **Start / Stop** | Starts or stops the MCP server (stopped stays stopped at the next Revit start, until you press Start) |
 | **Agent Cursors** | Shows or hides the AI activity bar (starts the server if it is stopped) |
-| **Connect AI** | Adds Revit to every AI app on this PC, or only checks (runs `install.ps1 -ConnectOnly` / `-Check`) |
-| **Status** · **MCP Connection** · **Reload** | Port, tools, calls, queue, Agent Cursors, log · [MCP Connection](#mcp-connection) · loads `T3LabRevit.Core.dll` again after an update, without restarting Revit |
+| **MCP Connection** | [MCP Connection](#mcp-connection): connect the AI apps with one button, their status; **Details**: the server's status (port, calls, queue) and **Open log folder**; Settings tab: what AI apps may do, start with Revit |
+| **Update** | A newer release on GitHub: asks *Update to X.Y.Z? (installed A.B.C)*, and only on **Yes** downloads it (SHA-256 checked) and runs its installer for your user in a console window; restart Revit afterwards. Nothing newer, no release, or offline: reloads the MCP server (`T3LabRevit.Core.dll` again, started if it was off) and says *You have the latest version (A.B.C). MCP server reloaded.* / *Couldn't check for updates (offline). MCP server reloaded.* with the server's status |
+
+Where the buttons of 1.1.0 and before went: **Start / Stop** - the server starts with Revit (MCP Connection › Settings › start
+with Revit), **Update** starts it when it is off, **Pause** on the Agent Cursors bar stops AI changes; **Connect AI** -
+MCP Connection › **Connect all** / **Check again**; **Status** - MCP Connection › **Details** (and the Update answer);
+**Reload** - **Update**.
 
 ## MCP Connection
 
@@ -250,13 +253,14 @@ Everything you can do in Revit also works from a shell (`B` = `python -I "%APPDA
 
 | Action | Revit (Add-Ins › T3Lab MCP) | Command line | MCP tool |
 |---|---|---|---|
-| Start / stop the server | Start / Stop | — (`B status` says whether it runs) | — |
+| Start the server | (starts with Revit) · Update | — (`B status` says whether it runs) | — |
 | Agent Cursors | Agent Cursors | `B cursors status\|on\|pause` | `agent_cursors` (status · on · pause) |
 | Turn Agent Cursors off · Resume | buttons on the bar / ribbon | — (you only) | — (you only) |
-| Connect AI apps | Connect AI | `B connect [--check [--json]] [--remove]` | — |
+| Connect AI apps | MCP Connection › Connect all | `B connect [--check [--json]] [--remove]` | — |
 | MCP Connection | MCP Connection | `B settings` (window) · `B settings show` · `B settings set tier=read ...` | — (you only) |
-| Status | Status | `B status` | `get_revit_context` |
-| Reload the core | Reload | `B reload` | `reload_addin` |
+| Status | MCP Connection › Details | `B status` | `get_revit_context` |
+| Reload the core | Update (when nothing is newer) | `B reload` | `reload_addin` |
+| Update to the latest version | Update | `B update` (asks) · `B update --check` | — (you only) |
 | Any tool | — | `B call <tool> --param=value` | the tool itself |
 | Check exported files | — | `B verify <file\|folder> --expect=N` | — |
 
@@ -279,7 +283,7 @@ Same path as MCP: tier, audit, queue; Agent Cursors shows "cli". `--port=<n>` pi
 
 Revit runs one call at a time. The add-in queues calls fairly (`Conductor.cs`, the same file as T3Lab CAD MCP): a person
 chatting goes before autonomous agents, then round robin per agent, so one busy agent does not block the others.
-`health` and the **Status** button show who holds Revit and how many calls wait. A call that cannot start within `queue_wait_s` (default 45 s) does **not** run and returns `{"error_code": "revit_busy", "nothing_ran": true, "retry_after_s": …, "running": {…}}`, so nothing changes after the AI app has given up.
+`health` and **MCP Connection › Details** show who holds Revit and how many calls wait. A call that cannot start within `queue_wait_s` (default 45 s) does **not** run and returns `{"error_code": "revit_busy", "nothing_ran": true, "retry_after_s": …, "running": {…}}`, so nothing changes after the AI app has given up.
 
 Add these to the `args` of `t3lab-revit-mcp` in an AI app's config, or set the variables (own `T3LABREVIT_` prefix: the `T3LAB_*` variables of T3Lab pyRevit do not affect it):
 
