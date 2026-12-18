@@ -12,4 +12,9 @@
     <Reference Include="System.Web.Extensions" />
     <Reference Include="System.Windows.Forms" />
   </ItemGroup>
+
+  <!-- The window icon (ActivityPalette): the T3Lab mark, 16 / 24 px in the bar's ink, 32+ px on a dark tile -->
+  <ItemGroup>
+    <EmbeddedResource Include="Icons/t3lab-*.ico" LogicalName="T3LabCAD.%(Filename)%(Extension)" />
+  </ItemGroup>
 </Project>

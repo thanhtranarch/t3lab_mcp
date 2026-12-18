@@ -44,7 +44,7 @@ t3lab-revit-api (pyRevit, server `t3lab-revit`, cổng 48884–48894, `%APPDATA%
 | Update | `bridge/t3lab_update.py`, `tests/test_update.py` | Giống hệt nhau ở 5 repo. Nút thứ ba (ribbon Revit / AutoCAD, toolbar SketchUp, chân Agent Bar, `bridge.py update`): có bản mới trên GitHub thì hỏi *Update to X.Y.Z? (installed A.B.C)*, chỉ khi bấm Yes mới tải (kiểm tên asset theo `release.yml`, host github.com / *.githubusercontent.com, SHA-256) và chạy installer cho user hiện tại; không có bản mới / 404 / offline thì reload MCP server |
 | Mã lỗi | `{error_code, message, retryable, nothing_ran, hint}` | `<host>_busy`, `paused_by_user`, `tier_denied`, `tool_denied`, `<host>_not_running`, `timeout`, `bridge_error` (+ `tapir_missing` ở Archicad) |
 | Icon | Phương án E (mực + kính cyan), PNG sáng / tối: `mcp-cursors` (Agent Cursors), `mcp-settings` (MCP Connection), `mcp-reload` (Update) | `T3Icons.cs` + `Icons/*.png` nhúng (Revit, CAD), `icons/mcp_*.png` (SketchUp). Ribbon / toolbar chỉ 3 nút, theo thứ tự: Agent Cursors, MCP Connection, Update |
-| Theme | `theme` trong `settings.json` (`auto` / `night` / `paper`, mặc định `auto`) | `auto` theo theme của app: add-in ghi `dark` / `light` vào `<data folder>\host_theme` khi app chạy và xoá khi app đóng (Revit 2024+ qua UIThemeManager, Revit cũ = light; AutoCAD qua `COLORTHEME`, theo dõi khi đổi; SketchUp Windows = light). Không có app nào nói (Archicad, Tekla, SketchUp Mac, app chưa mở) → Night. MCP Connection và Agent Bar đọc cùng file; nút Dark / Light của Agent Bar ghi đè đến khi đóng thanh |
+| Theme | `theme` trong `settings.json` (`auto` / `night` / `paper`, mặc định `auto`) | `auto` theo theme của app: add-in ghi `dark` / `light` vào `<data folder>\host_theme` khi app chạy và xoá khi app đóng (Revit 2024+ qua UIThemeManager, Revit cũ = light; AutoCAD qua `COLORTHEME`, theo dõi khi đổi; SketchUp Windows = light). Không có app nào nói (Archicad, Tekla, SketchUp Mac, app chưa mở) → Night. MCP Connection và Agent Bar đọc cùng file; chọn Theme là đổi và lưu ngay (không cần Save), các thanh trong app theo sau vài giây; nút Dark / Light của Agent Bar ghi đè đến khi đóng thanh |
 
 ## 4. Thanh Agent Cursors trong app — bố cục chuẩn
 
@@ -99,8 +99,8 @@ Từ trên xuống (cùng thứ tự, cùng chữ ở Revit HUD, AutoCAD palette
 - Quá 512 KB → đổi tên thành `activity.1.jsonl`, ghi file mới. `--audit=0` tắt cả audit lẫn activity.
 - Archicad và Tekla ghi thêm dòng `phase: "narrate"` (goal / tasks) vì không có thanh trong app.
 
-**Cửa sổ** (tkinter, stdlib; cùng kiểu với thanh trong app, §4): header wordmark + `Agent Cursors` + `N agents · Working` + nút
-đóng tròn; tab lọc dạng viên thuốc **All · Revit · AutoCAD · SketchUp · Archicad · Tekla**; **card mỗi agent** (thay NOW: dart,
+**Cửa sổ** (tkinter, stdlib; cùng kiểu với thanh trong app, §4): header wordmark + `N agents · Working` + nút đóng tròn (chữ `Agent Cursors` chỉ ở thanh
+tiêu đề, kèm icon T3Lab• theo theme; hàng nút neo đáy, thu nhỏ vẫn còn); tab lọc dạng viên thuốc **All · Revit · AutoCAD · SketchUp · Archicad · Tekla**; **card mỗi agent** (thay NOW: dart,
 trạng thái `Working 8 s` / `Thinking` / `Waiting` / `Paused by you` / `Failed`, `calls · changes · app`, bước đang chạy; `--dump`
 có thêm `cards`); **Recent** (500 bước, 8 dòng hiện, cuộn, giữ vị trí); **Files** (60 file, 5 dòng hiện,
 cuộn; viên `background`, chấm agent; double-click mở thư mục); theme theo MCP Connection (mục Theme ở §3), công tắc Dark ghi đè, công tắc **Show on model** (Archicad, Tekla: file
