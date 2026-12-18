@@ -213,6 +213,8 @@ namespace T3LabTekla.Agent
                     {
                         throw PartialWrite(model, def, ex);
                     }
+                    // Agent Cursors for Tekla: colour what the step created or changed for a moment (never on a dry run)
+                    if (!dryRun && def.Kind == ToolKind.Write) ShowOnModel.Show(model, def, args, value, Label(client));
                     if (note != null && value is Dictionary<string, object> d && !d.ContainsKey("note")) d["note"] = note;
                     return Success(value);
                 }

@@ -1,9 +1,10 @@
 // Review before apply and wire protocol 1 without Tekla: canonical argument hash, fingerprint of the touched objects,
 // preview tokens (single use, expiry, bound to tool / arguments / model / fingerprint, capacity), the verify check and the
-// auth token. dotnet run --project tests/preview_test   (exit code = number of failures)
+// auth token, Show on model. dotnet run --project tests/preview_test   (exit code = number of failures)
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.RegularExpressions;
 using T3LabTekla.Agent;
 
@@ -117,6 +118,18 @@ static class Test
         Check(!Auth.Check(tok2), "stopped: nothing is accepted");
         Check(Auth.SameText("abc", "abc") && !Auth.SameText("abc", "abd") && !Auth.SameText("abc", "abcd"), "constant-time compare");
         try { Directory.Delete(dir, true); } catch (IOException) { }
+
+        // 6 Show on model (Agent Cursors for Tekla): which objects, which colour
+        Check(ShowOnModelPlan.ActionOf("create_beam") == "create" && ShowOnModelPlan.ActionOf("copy_objects") == "create" &&
+              ShowOnModelPlan.ActionOf("move_objects") == "modify" && ShowOnModelPlan.ActionOf("set_phase") == "modify" &&
+              ShowOnModelPlan.ActionOf("delete_objects") == null && ShowOnModelPlan.ActionOf("run_macro") == null, "show on model: action of a tool");
+        Check(ShowOnModelPlan.Ids(D("id", 7, "guid", "g"), new[] { 1 }).SequenceEqual(new[] { 7 }), "show on model: an info row");
+        Check(ShowOnModelPlan.Ids(D("created", new List<object> { 11, 12, 11 }), null).SequenceEqual(new[] { 11, 12 }), "show on model: created ids, once each");
+        Check(ShowOnModelPlan.Ids(D("modified", 2, "objects", new List<object> { D("id", 5), D("id", 6) }), null).SequenceEqual(new[] { 5, 6 }),
+              "show on model: changed rows");
+        Check(ShowOnModelPlan.Ids(D("moved", 2), new[] { 3, 4 }).SequenceEqual(new[] { 3, 4 }), "show on model: a count answer shows the ids given");
+        Check(ShowOnModelPlan.Ids(D("created", Enumerable.Range(1, 900).Cast<object>().ToList()), null).Count == ShowOnModelPlan.Max,
+              "show on model: at most Max objects");
 
         Console.WriteLine(_fail == 0 ? "all ok" : _fail + " failure(s)");
         return _fail;
