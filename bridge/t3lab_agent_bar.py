@@ -504,10 +504,26 @@ def run():
     feed = Feed()
     state = {"host": None, "dark": bar_theme() == "night", "dark_set": False, "top": None, "scroll": {}, "polls": 0}
     root = tk.Tk()
-    root.title("T3Lab Agent Cursors")
+    root.title(HEADING)   # the caption names the bar once; the header shows only the wordmark
     root.geometry("380x760")
     root.minsize(330, 460)
     root.attributes("-topmost", True)
+
+    def set_icon():
+        """The T3Lab mark in the title bar (the bar's ink: light on Night, dark on Paper) and on a dark tile for the taskbar;
+        the pictures live in t3lab_mcp_settings.py next to this file. No file, no Tk images: Tk's own icon stays."""
+        state["icon_dark"] = state["dark"]
+        here = os.path.dirname(os.path.abspath(__file__))
+        try:
+            if here not in sys.path:
+                sys.path.insert(0, here)
+            from t3lab_mcp_settings import ICON
+            ink = "night" if state["dark"] else "paper"
+            state["icons"] = [tk.PhotoImage(data="".join(ICON[k])) for k in ((ink, 16), (ink, 24), ("tile", 32), ("tile", 48))]
+            root.iconphoto(True, *state["icons"])
+        except (ImportError, KeyError, tk.TclError):
+            pass
+    set_icon()
     family = "Segoe UI" if os.name == "nt" else "Inter"
     f_base = tkfont.Font(family=family, size=9)
     f_bold = tkfont.Font(family=family, size=9, weight="bold")
@@ -517,13 +533,12 @@ def run():
     def P():
         return DARK if state["dark"] else LIGHT
 
-    # the header: the wordmark, "Agent Cursors", the summary and a round close button; no orange but the wordmark's dot
+    # the header: the wordmark, the summary and a round close button; no orange but the wordmark's dot
     header = tk.Frame(root)
     header.pack(fill="x", padx=14, pady=(12, 6))
     mark = tk.Canvas(header, width=54, height=WM_PX + 2, highlightthickness=0, bd=0)
     mark.pack(side="left")
-    title = tk.Label(header, text=HEADING, font=f_head, anchor="w")
-    title.pack(side="left", padx=(6, 0))
+    title = tk.Label(header, text="", font=f_head, anchor="w")   # kept for theming; "Agent Cursors" is in the caption
     close = tk.Canvas(header, width=22, height=22, highlightthickness=0, bd=0, cursor="hand2")
     close.pack(side="right")
     close.bind("<Button-1>", lambda e: root.destroy())
@@ -587,16 +602,18 @@ def run():
     fil_head, fil_lbl, fil_cnt = section(FILES_TITLE)
     fil_outer, fil_canvas, fil_inner, fil_bar = scroller("files", FILES_SHOWN, FILE_H)
 
+    # the copyright line and the buttons are packed before the body, from the bottom up: when the window is made
+    # shorter Tk takes the space from the last packed widget, so the body gives way and the buttons always show
+    copy = tk.Label(root, text="© Copyright by T3Lab", font=f_small)
+    copy.pack(side="bottom", anchor="w", padx=14, pady=(0, 8), before=body)
     foot = tk.Frame(root)
-    foot.pack(fill="x", padx=14, pady=(8, 4))
+    foot.pack(side="bottom", fill="x", padx=14, pady=(8, 4), before=body)
     switches = tk.Frame(foot)
     switches.pack(fill="x")
     pills = tk.Frame(foot)
     pills.pack(fill="x", pady=(6, 0))
     pills2 = tk.Frame(foot)       # its own row (same order as the ribbon: MCP Connection, Update), so none is cut off at 380 px
     pills2.pack(fill="x", pady=(6, 0))
-    copy = tk.Label(root, text="© Copyright by T3Lab", font=f_small)
-    copy.pack(side="bottom", anchor="w", padx=14, pady=(0, 8))
     buttons = []
 
     def round_rect(c, x0, y0, x1, y1, r, **kw):
@@ -864,6 +881,8 @@ def run():
             w.configure(fg=p["muted"])
         title.configure(fg=p["text"])
         copy.configure(fg=p["faint"])
+        if state.get("icon_dark") != state["dark"]:
+            set_icon()
         draw_header()
         present = [h for h in NO_BAR if h in v["hosts"]]
         for host, pause_btn in pause_btns.items():
@@ -902,7 +921,7 @@ def run():
             if not v["cards"]:
                 label(now_box, "Nothing running." if v["recent"] else
                       "When Claude, ChatGPT, Cursor or another AI app works in Revit, AutoCAD, SketchUp, Archicad or Tekla "
-                      "through T3Lab MCP, each step shows here.", p["muted"], f_small, wraplength=340, justify="left").pack(fill="x")
+                      "through T3Lab MCP, each step shows here.", p["muted"], f_small, wraplength=296, justify="left").pack(fill="x")
             for c in v["cards"][:4]:
                 agent_card(c)
 

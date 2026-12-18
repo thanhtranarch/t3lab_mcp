@@ -28,7 +28,7 @@ module T3Lab
       NEUTRAL = '#7A7A84'.freeze
       SPARE = %w[#2563EB #6E4FD6 #C42B7E #2E9A41 #B08F00].freeze
 
-      TITLE = 'T3Lab Agent Cursors'.freeze
+      TITLE = 'Agent Cursors'.freeze
       EMPTY = 'Waiting for an AI app'.freeze
       PAUSED_NOTE = 'Paused: AI changes are refused until you press Resume. Read-only tools still run.'.freeze
       # Rows: the bar keeps FEED_SIZE steps and FILES_MAX files; FEED_SHOWN / FILES_SHOWN rows show, the rest scroll

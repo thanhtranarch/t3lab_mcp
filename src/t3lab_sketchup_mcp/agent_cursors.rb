@@ -49,6 +49,22 @@ module T3Lab
 
         # ---------------------------------------------------------------- settings
 
+        # The bar's theme: what MCP Connection saved (settings.json "theme": night or paper), else (auto) SketchUp's, which is
+        # light on Windows. Read at most every 2 s, so the bar follows a pick within seconds.
+        def bar_dark?
+          now = Time.now.to_f
+          if @theme_read.nil? || now - @theme_read >= 2
+            @theme_read = now
+            path = File.join(ENV['APPDATA'] || Dir.home, 'T3LabSketchUp', 'settings.json')
+            @theme = begin
+              File.exist?(path) ? JSON.parse(File.read(path, encoding: 'UTF-8'))['theme'].to_s : 'auto'
+            rescue StandardError
+              'auto'
+            end
+          end
+          @theme == 'night'
+        end
+
         def settings_file
           dir = File.join(ENV['APPDATA'] || Dir.home, 'T3LabSketchUp')
           Dir.mkdir(dir) unless Dir.exist?(dir)
@@ -388,7 +404,7 @@ module T3Lab
               'agents' => f.agents.map { |n, c| { 'name' => n, 'color' => c } }, 'ago' => ago(f.last) }
           end
           {
-            'host' => 'SketchUp', 'dark' => false, 'paused' => @paused, 'show_on_model' => @show_on_model ? true : false,
+            'host' => 'SketchUp', 'dark' => bar_dark?, 'paused' => @paused, 'show_on_model' => @show_on_model ? true : false,
             'follow' => @follow ? true : false, 'touched' => touched_ids.length,
             'overlay' => !@overlay.nil?, 'agents' => agents, 'feed' => feed, 'files' => files,
             'feed_shown' => T3Style::FEED_SHOWN, 'files_shown' => T3Style::FILES_SHOWN, 'agent_rows' => T3Style::AGENT_ROWS

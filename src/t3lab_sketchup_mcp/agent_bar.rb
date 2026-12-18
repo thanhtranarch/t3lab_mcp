@@ -34,6 +34,7 @@ module T3Lab
       end
 
       def update(view)
+        @dark_shown = view['dark']
         json = JSON.generate(view)
         if @ready
           @dialog.execute_script("render(#{json})")
@@ -50,7 +51,9 @@ module T3Lab
         @timer = UI.start_timer(1.0, true) do
           next unless @dialog.visible?
 
-          update(AgentCursors.snapshot) if AgentCursors.feed.any? || AgentCursors.snapshot['agents'].any?
+          view = AgentCursors.snapshot
+          # new steps, or a theme picked in MCP Connection: the bar redraws
+          update(view) if AgentCursors.feed.any? || view['agents'].any? || view['dark'] != @dark_shown
         end
       end
 
