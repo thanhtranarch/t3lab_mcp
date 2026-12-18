@@ -1,5 +1,6 @@
 # How Agent Cursors looks and speaks: the same palettes, action / agent colours and words as T3Style.cs in
-# T3Lab Revit MCP and T3Lab CAD MCP (and t3lab-revit-api core/agent_cursors.py). Change them together.
+# T3Lab Revit MCP and T3Lab CAD MCP (and t3lab-revit-api core/agent_cursors.py), and the cursor on the model (dart, label
+# pill, zoomed-out thresholds, gesture timings, label layout) as T3Style.cs / CursorLayout.cs / t3lab_agent_bar.py. Change them together.
 # Colours are T3 Lattice (T3Lab Harness design/design-system/tokens.css): LIGHT = Paper, DARK = Night; accent is the primary
 # ink, not orange. Orange marks an external AI app's cursor; the brand orange is the logo's signal dot only.
 module T3Lab
@@ -87,6 +88,173 @@ module T3Lab
 
       def self.palette(dark)
         dark ? DARK : LIGHT
+      end
+
+      # ---------------------------------------------------------------- the cursor on the model
+      # Approved 2026-12-17 (docs/agent-cursors-ui.md §8): the same numbers as T3Style.cs and t3lab_agent_bar.py. Screen px.
+      DART = [0, 0, 13, 5.2, 6.6, 6.6, 5.2, 13].freeze
+      DART_SIZE = 13
+      LABEL_DX = 14
+      LABEL_DY = 12
+      LABEL_H = 19
+      LABEL_PAD_X = 9
+      CAPTION_GAP = 6
+      LABEL_FONT = 11
+      STATE_DOT = 6
+      LABEL_GAP = 4
+      BOX_STROKE = 1.5
+      BOX_PAD = 4
+      BOX_FILL_ALPHA = 0x14
+      FULL_LABEL_MIN_PX = 48   # the element worked on is at least this big on screen: name + caption
+      NAME_LABEL_MIN_PX = 14   # at least this: the name only; smaller: the initial only
+      CLUSTER_PX = 28
+      FAN_PX = 7
+      STACK_GAP = 3
+      STACK_MAX = 3
+      FORCE_ROWS = 6
+      GLIDE_MS = 650
+      HOP_MS = 380
+      PULSE_MS = 450
+      PULSE_FROM_PX = 3
+      PULSE_TO_PX = 18
+      HIGHLIGHT_MS = 700
+      BOX_HOLD_S = 3.5
+      RESULT_S = 2.5
+      IDLE_FADE_S = 6
+      IDLE_OPACITY = 0.45
+      IDLE_HIDE_S = 30
+      MAX_FPS = 30
+      LEVELS = %w[full name initial].freeze
+
+      NIGHT_OF = {
+        '#0B9DB8' => '#3FD0E8', '#C42B7E' => '#E8509E', '#B08F00' => '#EFD443', '#2E9A41' => '#5ACB6A', '#D2681A' => '#F08A33',
+        '#6E4FD6' => '#9D7CF4', '#2563EB' => '#4E8EF7', '#D93A2B' => '#F0503F', '#7A7A84' => '#8B8B94'
+      }.freeze
+
+      # A colour as it shows on the canvas: the Paper value on a light canvas, its Night value on a dark one.
+      def self.on_canvas(color, dark_canvas)
+        dark_canvas ? (NIGHT_OF[color.to_s.upcase] || color) : color
+      end
+
+      # The label pill, inverse to the canvas: [background, name, caption].
+      def self.pill(dark_canvas)
+        dark_canvas ? %w[#F4F4F5 #0A0A0A #52525B] : %w[#0A0A0A #ECECEF #A1A1AA]
+      end
+
+      THINKING_CAPTION = 'Thinking ···'.freeze
+      PAUSED_CAPTION = 'Paused by you'.freeze
+      HEADING = 'Agent Cursors'.freeze
+
+      def self.waiting_caption(host, seconds)
+        "Waiting for #{host} #{[seconds.to_i, 0].max} s"
+      end
+
+      def self.failed_caption(error)
+        "Failed: #{error.to_s.strip.empty? ? 'error' : error.to_s.strip}"
+      end
+
+      # A box's label: "Created · Wall 3450 × 200", "Changed · …", "Deleted" (T3Style.BoxCaption).
+      def self.box_caption(action, subject)
+        verb = { 'create' => 'Created', 'delete' => 'Deleted', 'read' => '', 'view' => '' }.fetch(action.to_s.downcase, 'Changed')
+        return verb.empty? ? 'Selected' : verb if subject.to_s.empty? || action.to_s.downcase == 'delete'
+
+        verb.empty? ? subject.to_s : "#{verb} · #{subject}"
+      end
+
+      def self.initial(name)
+        n = name.to_s.strip
+        n.empty? ? '?' : n[0].upcase
+      end
+
+      def self.level_for(target_px)
+        return 'full' if target_px.nil? || target_px.negative? || target_px >= FULL_LABEL_MIN_PX
+
+        target_px >= NAME_LABEL_MIN_PX ? 'name' : 'initial'
+      end
+
+      # CursorLayout.Arrange (C#) / cursor_layout (Python): items are hashes with :key, :slot, :x, :y (tip, screen px),
+      # :target_px (-1 = unknown), :full_w, :name_w. Sets :level, :in_chip, :group, :dart_dx, :dart_dy, :label_x, :label_y,
+      # :label_w on each and returns the group chips [{x:, y:, w:, text:, keys:}]. chip_width measures a chip's text.
+      def self.layout(items, view_w = 0, view_h = 0, chip_width = ->(t) { t.length * 6.2 })
+        ordered = items.sort_by { |i| [i[:slot], i[:key].to_s] }
+        ordered.each do |it|
+          it.merge!(level: level_for(it[:target_px]), in_chip: false, group: -1, dart_dx: 0.0, dart_dy: 0.0)
+          it[:initial_w] ||= LABEL_H
+        end
+        groups = []
+        ordered.each do |it|
+          g = groups.find { |gr| Math.sqrt((gr[0][:x] - it[:x])**2 + (gr[0][:y] - it[:y])**2) < CLUSTER_PX }
+          groups << (g = []) unless g
+          it[:group] = groups.index(g)
+          g << it
+        end
+        placed = []
+        chips = []
+        free = lambda do |b|
+          inside = view_w <= 0 || view_h <= 0 || (b[0] >= 0 && b[1] >= 0 && b[2] <= view_w && b[3] <= view_h)
+          inside && placed.none? { |p| b[0] < p[2] && p[0] < b[2] && b[1] < p[3] && p[1] < b[3] }
+        end
+        place = lambda do |x, y, w, h, force|
+          right = x + LABEL_DX
+          left = x - LABEL_GAP - w
+          below = y + LABEL_DY
+          above = y - LABEL_GAP - h
+          [[right, below], [right, above], [left, below], [left, above]].each do |lx, ly|
+            b = [lx, ly, lx + w, ly + h]
+            return b if free.call(b)
+          end
+          return nil unless force
+
+          (1..FORCE_ROWS).each do |k|
+            step = k * (h + STACK_GAP)
+            [[right, below + step], [right, above - step], [left, below + step], [left, above - step]].each do |lx, ly|
+              b = [lx, ly, lx + w, ly + h]
+              return b if free.call(b)
+            end
+          end
+          [right, below, right + w, below + h]
+        end
+        width = ->(it, level) { level == 'full' ? it[:full_w] : level == 'name' ? it[:name_w] : it[:initial_w] }
+        groups.each do |g|
+          a = g[0]
+          if g.length > 1
+            g.each_with_index do |it, i|
+              it[:dart_dx] = a[:x] + i * FAN_PX - it[:x]
+              it[:dart_dy] = a[:y] - it[:y]
+            end
+          end
+          fan = (g.length - 1) * FAN_PX
+          if g.length == 1
+            LEVELS[LEVELS.index(a[:level])..-1].each do |level|
+              b = place.call(a[:x] + a[:dart_dx], a[:y] + a[:dart_dy], width.call(a, level), LABEL_H, level == 'initial')
+              next unless b
+
+              a.merge!(level: level, label_x: b[0], label_y: b[1], label_w: width.call(a, level))
+              placed << b
+              break
+            end
+            next
+          end
+          if g.length <= STACK_MAX && g.all? { |it| it[:level] == 'full' }
+            w = g.map { |it| it[:full_w] }.max
+            h = g.length * LABEL_H + (g.length - 1) * STACK_GAP
+            b = place.call(a[:x] + fan, a[:y], w, h, false)
+            if b
+              g.each_with_index do |it, i|
+                it.merge!(level: 'full', label_x: b[0], label_y: b[1] + i * (LABEL_H + STACK_GAP), label_w: it[:full_w])
+              end
+              placed << b
+              next
+            end
+          end
+          text = "#{g.length} agents"
+          cw = (chip_width.call(text) + 2 * LABEL_PAD_X + g.length * (STATE_DOT + 2)).ceil
+          g.each { |it| it[:in_chip] = true }
+          b = place.call(a[:x] + fan, a[:y], cw, LABEL_H, true)
+          placed << b
+          chips << { x: b[0], y: b[1], w: cw, text: text, keys: g.map { |it| it[:key] } }
+        end
+        chips
       end
     end
   end

@@ -1,84 +1,97 @@
 <!DOCTYPE html>
-<!-- The T3Lab Agent Cursors bar for SketchUp: the same order, words and T3Style colours as the bar in T3Lab Revit MCP /
-     CAD MCP. Ruby pushes the whole state with render(view); buttons call sketchup.action(name, value).
-     RECENT keeps every step (feed_shown rows show, the rest scroll) and FILES every file the agents worked in. -->
+<!-- The T3Lab Agent Cursors bar for SketchUp (docs/agent-cursors-ui.md §8): the same order, words and T3Style colours as
+     the bar in T3Lab Revit MCP / CAD MCP. Ruby pushes the whole state with render(view); buttons call
+     sketchup.action(name, value). The T3Lab wordmark and "Agent Cursors", a solid card per agent (dart, name, status,
+     goal, Step n of N, a thin progress line, the plan, what runs now), Recent (every step, feed_shown rows show, the rest
+     scroll), Files (every file the agents worked in), the Show on model / Follow switches and grey pills. No borders. -->
 <html>
 <head>
 <meta charset="utf-8">
 <style>
-  /* T3 Lattice Paper (T3Style LIGHT); --signal is the logo's orange, for the title dot only */
-  :root { --bg:#FFFFFF; --card:#F5F5F5; --line:#EBEBEB; --text:#0A0A0A; --text2:#52525B; --muted:#5F5F69; --faint:#7A7A84;
-          --accent:#0A0A0A; --signal:#EA680C; --ok:#2E9A41; --bad:#D93A2B; --warn:#B08F00; --track:#E3E3E3; --row:38px; --frow:34px; }
+  /* T3 Lattice Paper (T3Style LIGHT); body.dark = Night. --signal is the logo's orange, for the wordmark's dot only */
+  :root { --bg:#FFFFFF; --card:#F5F5F5; --raised:#EBEBEE; --text:#0A0A0A; --text2:#52525B; --muted:#5F5F69; --faint:#7A7A84;
+          --signal:#EA680C; --ok:#2E9A41; --bad:#D93A2B; --warn:#B08F00; --info:#0B9DB8; --track:#E3E3E3; --row:40px; --frow:26px; }
+  body.dark { --bg:#141416; --card:#1B1B1E; --raised:#27272B; --text:#ECECEF; --text2:#A1A1AA; --muted:#8B8B95; --faint:#6E6E78;
+          --ok:#5ACB6A; --bad:#F0503F; --warn:#EFD443; --info:#3FD0E8; --track:#2E2E33; }
   * { box-sizing: border-box; }
   html, body { margin:0; padding:0; background:var(--bg); color:var(--text); font:12px "Segoe UI", system-ui, sans-serif; overflow:hidden; }
   .bar { display:flex; flex-direction:column; height:100vh; }
-  .head { display:flex; align-items:center; gap:8px; padding:10px 12px 6px; }
-  .dot { width:8px; height:8px; border-radius:50%; background:var(--signal); flex:none; }
-  .title { font-weight:600; }
-  .summary { margin-left:auto; color:var(--muted); font-size:11px; }
+  .head { display:flex; align-items:center; gap:8px; padding:14px 16px 10px; }
+  .wordmark { height:12px; width:auto; flex:none; }
+  .title { font-weight:600; font-size:13px; }
+  .summary { margin-left:auto; color:var(--muted); font-size:11px; white-space:nowrap; }
   .body { flex:1; overflow-y:auto; padding:0 12px; }
-  .card { background:var(--card); border-radius:6px; padding:8px; margin-bottom:6px; }
-  .row1 { display:flex; align-items:center; gap:6px; }
-  .name { font-weight:600; }
-  .status { color:var(--muted); font-size:11px; margin-left:auto; }
-  .counts { color:var(--muted); font-size:11px; margin:2px 0 0 18px; }
-  .goal { margin:4px 0 0 18px; color:var(--text); }
-  .tasks { margin:4px 0 0 18px; }
-  .task { color:var(--text2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .task.done { color:var(--muted); } .task.now { color:var(--text); font-weight:600; }
-  .progress { height:4px; border-radius:2px; background:var(--track); margin:4px 0 0 18px; overflow:hidden; }
+  .card { background:var(--card); border-radius:10px; padding:10px 12px; margin-bottom:8px; }
+  .row1 { display:flex; align-items:center; gap:8px; }
+  .name { font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .status { margin-left:auto; display:flex; align-items:center; gap:6px; color:var(--text2); font-size:11px; white-space:nowrap; }
+  .status.quiet { color:var(--muted); }
+  .sdot, .adot { width:6px; height:6px; border-radius:50%; flex:none; display:inline-block; }
+  .goal { margin:4px 0 0 21px; }
+  .meta { display:flex; margin:4px 0 0 21px; color:var(--muted); font-size:11px; }
+  .meta span:last-child { margin-left:auto; }
+  .progress { height:3px; border-radius:2px; background:var(--track); margin:5px 0 4px 21px; overflow:hidden; }
   .progress > div { height:100%; border-radius:2px; }
-  .band { margin:6px 0 0 0; padding:4px 6px; border-left:4px solid; border-radius:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .note { color:var(--warn); font-size:11px; margin:0 0 6px; }
-  .rule { height:1px; background:var(--line); margin:6px 0; }
-  .sect { display:flex; color:var(--muted); font-size:10px; letter-spacing:.04em; margin:2px 0; }
-  .sect span:last-child { margin-left:auto; letter-spacing:0; }
-  .scroll { overflow-y:auto; overflow-x:hidden; }
+  .task { margin-left:21px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; line-height:19px; }
+  .task .m { display:inline-block; width:14px; } .task.done .m { color:var(--ok); } .task.todo .m { color:var(--faint); }
+  .task.now { color:var(--text); font-weight:600; }
+  .nowline { display:flex; align-items:center; gap:7px; margin-top:8px; white-space:nowrap; overflow:hidden; }
+  .nowline .verb { color:var(--muted); } .nowline .what { font-weight:600; overflow:hidden; text-overflow:ellipsis; }
+  .note { color:var(--warn); font-size:11px; margin:0 4px 8px; }
+  .sect { display:flex; color:var(--muted); font-size:11px; margin:8px 4px 4px; }
+  .sect span:last-child { margin-left:auto; }
+  .scroll { overflow-y:auto; overflow-x:hidden; padding:0 4px; }
   .scroll::-webkit-scrollbar { width:5px; } .scroll::-webkit-scrollbar-thumb { background:var(--track); border-radius:3px; }
-  .step { display:flex; height:var(--row); padding:1px 0 3px; }
-  .stripe { width:3px; margin:1px 6px 1px 0; flex:none; border-radius:1px; }
-  .lines { flex:1; min-width:0; }
-  .top { display:flex; gap:6px; }
+  .step { min-height:var(--row); padding:1px 0 5px; }
+  .top { display:flex; gap:6px; align-items:center; }
+  .mark { width:12px; flex:none; font-size:11px; }
   .cap { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .who { color:var(--muted); font-size:11px; white-space:nowrap; }
-  .detail { margin-left:14px; font-size:11px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .detail { margin-left:30px; font-size:11px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .file { display:flex; align-items:center; gap:6px; height:var(--frow); }
-  .fname { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .fmeta { color:var(--muted); font-size:11px; white-space:nowrap; }
-  .tag { font-size:10px; padding:0 4px; border-radius:2px; border:1px solid var(--line); color:var(--muted); }
-  .chip { width:8px; height:8px; border-radius:50%; display:inline-block; margin-left:2px; }
+  .fname { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .fmeta { margin-left:auto; color:var(--muted); font-size:11px; white-space:nowrap; }
+  .tag { font-size:10px; padding:0 5px 1px; border-radius:4px; background:var(--raised); color:var(--muted); white-space:nowrap; }
+  .chip { width:7px; height:7px; border-radius:50%; display:inline-block; margin-left:3px; }
   .empty { color:var(--muted); padding:2px 0 6px; }
-  .foot { padding:6px 12px 8px; border-top:1px solid var(--line); }
-  .opts { display:flex; gap:12px; margin-bottom:6px; }
-  .opts label { display:flex; align-items:center; gap:4px; }
-  .buttons { display:flex; flex-wrap:wrap; gap:4px; }
-  button { font:inherit; color:var(--text); background:var(--card); border:1px solid var(--line); border-radius:4px; padding:2px 8px 3px; cursor:pointer; }
+  .foot { padding:6px 16px 14px; }
+  .opts { display:flex; gap:16px; margin-bottom:10px; }
+  .switch { display:flex; align-items:center; gap:7px; cursor:pointer; user-select:none; }
+  .switch input { display:none; }
+  .switch .track { width:26px; height:14px; border-radius:7px; background:var(--track); position:relative; transition:background .15s; }
+  .switch .track::after { content:''; position:absolute; top:2px; left:2px; width:10px; height:10px; border-radius:50%; background:#fff; transition:left .15s; }
+  .switch input:checked + .track { background:var(--info); }
+  .switch input:checked + .track::after { left:14px; }
+  .switch.off { opacity:.45; cursor:default; }
+  .buttons { display:flex; flex-wrap:wrap; gap:6px; }
+  button { font:inherit; color:var(--text); background:var(--raised); border:0; border-radius:11px; padding:3px 12px 4px; cursor:pointer; }
   button:disabled { opacity:.45; cursor:default; }
-  button.on { background:#B08F0033; border-color:var(--warn); }
-  .copy { color:var(--faint); font-size:10px; margin-top:6px; }
+  button.on { background:rgba(176,143,0,.28); } body.dark button.on { background:rgba(239,212,67,.28); }
+  .copy { color:var(--faint); font-size:10px; margin-top:8px; }
 </style>
 </head>
 <body>
 <div class="bar">
-  <div class="head"><div class="dot"></div><div class="title">T3Lab Agent Cursors</div><div class="summary" id="summary"></div></div>
+  <div class="head">
+    <svg class="wordmark" viewBox="0 -708 2716 716" aria-label="T3Lab"><path id="wm" fill="currentColor" d="M420 -688V-591Q420 -586 416.5 -582.5Q413 -579 408 -579H283Q278 -579 278 -574V-12Q278 -7 274.5 -3.5Q271 0 266 0H149Q144 0 140.5 -3.5Q137 -7 137 -12V-574Q137 -579 132 -579H12Q7 -579 3.5 -582.5Q0 -586 0 -591V-688Q0 -693 3.5 -696.5Q7 -700 12 -700H408Q413 -700 416.5 -696.5Q420 -693 420 -688ZM842 -222Q842 -178 838 -147Q830 -75 782.5 -33.5Q735 8 655 8Q572 8 520 -36Q468 -80 464 -153Q461 -180 461 -211Q461 -223 473 -223H590Q602 -223 602 -211Q602 -188 605 -168Q608 -142 621 -127.5Q634 -113 655 -113Q675 -113 688 -127Q701 -141 705 -165Q708 -200 708 -237Q708 -284 703 -311Q699 -334 686.5 -346.5Q674 -359 655 -359Q640 -359 625 -346Q619 -342 617 -342Q613 -342 608 -347L548 -408Q544 -412 544 -417Q544 -421 547 -425L668 -574Q670 -576 669 -578Q668 -580 665 -580H485Q480 -580 476.5 -583.5Q473 -587 473 -592V-688Q473 -693 476.5 -696.5Q480 -700 485 -700H829Q834 -700 837.5 -696.5Q841 -693 841 -688V-588Q841 -580 836 -573L724 -432Q723 -430 723 -428Q723 -426 725 -426Q769 -422 799.5 -386Q830 -350 837 -296Q842 -258 842 -222ZM912 -12V-688Q912 -693 915.5 -696.5Q919 -700 924 -700H1041Q1046 -700 1049.5 -696.5Q1053 -693 1053 -688V-126Q1053 -121 1058 -121H1268Q1273 -121 1276.5 -117.5Q1280 -114 1280 -109V-12Q1280 -7 1276.5 -3.5Q1273 0 1268 0H924Q919 0 915.5 -3.5Q912 -7 912 -12ZM1703 -355V-12Q1703 -7 1699.5 -3.5Q1696 0 1691 0H1574Q1569 0 1565.5 -3.5Q1562 -7 1562 -12V-34Q1562 -37 1560 -38Q1558 -39 1556 -36Q1523 6 1454 8Q1396 8 1353.5 -24Q1311 -56 1311 -146Q1311 -239 1362.5 -274Q1414 -309 1511 -309H1557Q1562 -309 1562 -314V-339Q1562 -366 1547.5 -383.5Q1533 -401 1511 -401Q1494 -401 1482.5 -390.5Q1471 -380 1468 -361Q1467 -349 1455 -349L1335 -350Q1323 -350 1323 -362Q1328 -435 1380 -478.5Q1432 -522 1512 -522Q1597 -522 1650 -476Q1703 -430 1703 -355ZM1562 -158V-205Q1562 -210 1557 -210H1516Q1489 -210 1472.5 -194.5Q1456 -179 1456 -152Q1456 -127 1468.5 -114Q1481 -101 1502 -101Q1525 -101 1543.5 -116.5Q1562 -132 1562 -158ZM2142 -354V-160Q2142 -81 2107 -36.5Q2072 8 2003 8Q1947 8 1913 -30Q1911 -32 1909 -31.5Q1907 -31 1907 -28V-12Q1907 -7 1903.5 -3.5Q1900 0 1895 0H1778Q1773 0 1769.5 -3.5Q1766 -7 1766 -12V-688Q1766 -693 1769.5 -696.5Q1773 -700 1778 -700H1895Q1900 -700 1903.5 -696.5Q1907 -693 1907 -688V-485Q1907 -483 1909 -483Q1913 -483 1917 -488Q1951 -522 2003 -522Q2071 -522 2106.5 -478.5Q2142 -435 2142 -354ZM1954 -401Q1936 -401 1923 -389Q1910 -377 1907 -357V-157Q1910 -137 1923 -125Q1936 -113 1954 -113Q1975 -113 1988 -129Q2001 -145 2001 -170V-344Q2001 -369 1988 -385Q1975 -401 1954 -401Z"/><circle cx="2544" cy="-172" r="172" fill="var(--signal)"/></svg>
+    <div class="title">Agent Cursors</div><div class="summary" id="summary"></div>
+  </div>
   <div class="body">
     <div id="agents"></div>
     <div class="note" id="paused" style="display:none">Paused: AI changes are refused until you press Resume. Read-only tools still run.</div>
-    <div class="rule"></div>
-    <div class="sect"><span>RECENT</span><span id="feedCount"></span></div>
+    <div class="sect"><span>Recent</span><span id="feedCount"></span></div>
     <div class="scroll" id="feed"></div>
-    <div class="rule"></div>
-    <div class="sect"><span>FILES</span><span id="fileCount"></span></div>
+    <div class="sect"><span>Files</span><span id="fileCount"></span></div>
     <div class="scroll" id="files"></div>
   </div>
   <div class="foot">
     <div class="opts">
-      <label title="Draw a box in the agent's colour round what it creates and changes (SketchUp 2023+)"><input type="checkbox" id="onModel"> Show on model</label>
-      <label title="Zoom SketchUp to what the AI changes"><input type="checkbox" id="follow"> Follow</label>
+      <label class="switch" id="onModelBox" title="Move a cursor per AI app over the model and frame what it creates and changes (SketchUp 2023+)"><input type="checkbox" id="onModel"><span class="track"></span>Show on model</label>
+      <label class="switch" id="followBox" title="Zoom SketchUp to what the AI changes"><input type="checkbox" id="follow"><span class="track"></span>Follow</label>
     </div>
     <div class="buttons">
       <button id="pause" title="Pause AI changes: tools that change the model or write files are refused until you press Resume">Pause</button>
-      <button id="select" title="Select every entity the AI created or changed here, and zoom to them">Select changes</button>
+      <button id="select" title="Select every entity the AI created or changed here, and zoom to them">Select</button>
       <button id="replay" title="Show the AI's last changes again, one by one">Replay</button>
       <button id="clear" title="Forget the list, the goals and the changed items">Clear</button>
     </div>
@@ -87,50 +100,66 @@
 </div>
 <script>
   var ACTIONS = { create:'#2E9A41', modify:'#2563EB', 'delete':'#D93A2B', view:'#6E4FD6', file:'#0B9DB8', code:'#B08F00', read:'#7A7A84' };
+  // T3Style.on_canvas: the Night value of a Paper colour on the dark bar
+  var NIGHT = { '#0B9DB8':'#3FD0E8', '#C42B7E':'#E8509E', '#B08F00':'#EFD443', '#2E9A41':'#5ACB6A', '#D2681A':'#F08A33',
+                '#6E4FD6':'#9D7CF4', '#2563EB':'#4E8EF7', '#D93A2B':'#F0503F', '#7A7A84':'#8B8B94' };
   var MARK = { ok:'✓', refused:'⏸', busy:'–', failed:'✕', running:'…' };
   var view = null, feedTop = null;
 
   function act(name, value) { if (window.sketchup) sketchup.action(name, value === undefined ? '' : String(value)); }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]; }); }
-  function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+  function css(name) { return getComputedStyle(document.body).getPropertyValue(name).trim(); }
+  function ink(hex) { return view && view.dark ? (NIGHT[String(hex).toUpperCase()] || hex) : hex; }
   function markColor(st) { return st === 'ok' ? css('--ok') : st === 'refused' || st === 'busy' ? css('--warn') : st === 'failed' ? css('--bad') : css('--muted'); }
-  function pointer(c) { return '<svg width="11" height="15" viewBox="0 0 11 15"><path d="M0,0 L0,13 L3.6,9.6 L6.2,14.5 L8.2,13.6 L5.8,8.8 L10.5,8.8 Z" fill="' + c + '" stroke="#fff"/></svg>'; }
-  function wash(hex) { return hex + '28'; }
+  function dart(c) { return '<svg width="13" height="13" viewBox="0 0 13 13" style="flex:none"><path d="M0,0 L13,5.2 L6.6,6.6 L5.2,13 Z" fill="' + ink(c) + '"/></svg>'; }
   function stepKey(s) { return s ? s.agent + '|' + s.caption + '|' + s.seconds : null; }
 
+  function status(a) {
+    var s = Math.round(a.now_s || 0);
+    if (a.state === 'working') return { text:'Working ' + s + ' s', dot:css('--ok') };
+    if (a.state === 'queued') return { text:a.status, dot:css('--warn') };
+    if (a.state === 'paused') return { text:'Paused', dot:css('--warn') };
+    if (a.state === 'thinking') return { text:'Thinking ···' };
+    return { text:a.last ? 'Idle · last step ' + a.last : 'Idle' };
+  }
+
   function agentCard(a) {
-    var h = '<div class="card"><div class="row1">' + pointer(a.color) + '<span class="name">' + esc(a.name) + '</span><span class="status">' + esc(a.status) + '</span></div>';
-    h += '<div class="counts">' + a.calls + ' calls · ' + a.changes + ' changes' + (a.last ? ' · ' + esc(a.last) : '') + '</div>';
+    var st = status(a);
+    var h = '<div class="card"><div class="row1">' + dart(a.color) + '<span class="name">' + esc(a.name) + '</span><span class="status' + (st.dot ? '' : ' quiet') + '">' +
+      (st.dot ? '<span class="sdot" style="background:' + st.dot + '"></span>' : '') + esc(st.text) + '</span></div>';
     if (a.goal) h += '<div class="goal">' + esc(a.goal) + '</div>';
+    var counts = a.calls + ' calls · ' + a.changes + ' changes';
     if (a.tasks && a.tasks.length) {
-      var n = a.tasks.length, done = a.plan_done ? n : Math.max(0, a.step - 1);
-      h += '<div class="progress"><div style="width:' + Math.round(100 * done / n) + '%;background:' + a.color + '"></div></div><div class="tasks">';
+      var n = a.tasks.length, done = a.plan_done ? n : Math.max(0, a.step - 1), part = a.plan_done ? 1 : (done + 0.5) / n;
+      h += '<div class="meta"><span>' + (a.plan_done ? 'Done' : 'Step ' + Math.max(1, a.step) + ' of ' + n) + '</span><span>' + counts + '</span></div>';
+      h += '<div class="progress"><div style="width:' + Math.round(100 * part) + '%;background:' + ink(a.color) + '"></div></div>';
       a.tasks.forEach(function (t, i) {
         var isDone = a.plan_done || i < a.step - 1, isNow = !a.plan_done && i === a.step - 1;
-        h += '<div class="task' + (isDone ? ' done' : isNow ? ' now' : '') + '">' + (isDone ? '✓' : isNow ? '▸' : '○') + ' ' + esc(t) + '</div>';
+        var m = isNow ? '<span class="m"><span class="adot" style="background:' + ink(a.color) + '"></span></span>' : '<span class="m">' + (isDone ? '✓' : '○') + '</span>';
+        h += '<div class="task ' + (isDone ? 'done' : isNow ? 'now' : 'todo') + '">' + m + esc(t) + '</div>';
       });
-      h += '</div>';
-    }
+    } else h += '<div class="meta"><span>' + counts + '</span></div>';
     if (a.now) {
-      var c = ACTIONS[a.now_action] || ACTIONS.read;
-      h += '<div class="band" style="background:' + wash(c) + ';border-color:' + c + '">' + esc(a.now) + ' · ' + a.now_s.toFixed(0) + ' s</div>';
+      var waits = a.state === 'queued', c = waits ? css('--warn') : ink(ACTIONS[a.now_action] || ACTIONS.read);
+      var verb = waits ? 'In line' : (a.now_action || 'read').charAt(0).toUpperCase() + (a.now_action || 'read').slice(1);
+      h += '<div class="nowline"><span class="adot" style="background:' + c + '"></span><span class="verb">' + esc(verb) + '</span><span class="what">' + esc(a.now) + '</span></div>';
     }
     return h + '</div>';
   }
 
   function stepRow(s) {
     var detail = s.state === 'ok' ? (s.changed > 0 ? s.changed + ' changed · ' : '') + s.seconds.toFixed(1) + ' s' + (s.file ? ' · ' + s.file : '') : (s.error || '');
-    return '<div class="step" title="' + esc(s.error || s.caption) + '"><div class="stripe" style="background:' + (ACTIONS[s.action] || ACTIONS.read) + '"></div>' +
-      '<div class="lines"><div class="top"><span class="cap"><span style="color:' + markColor(s.state) + '">' + (MARK[s.state] || '…') + '</span>  ' + esc(s.caption) + '</span>' +
-      '<span class="who"><span class="chip" style="background:' + s.color + '"></span> ' + esc(s.agent) + ' · ' + esc(s.ago) + '</span></div>' +
-      '<div class="detail" style="color:' + (s.state === 'ok' ? css('--muted') : markColor(s.state)) + '">' + esc(detail) + '</div></div></div>';
+    return '<div class="step" title="' + esc(s.error || s.caption) + '"><div class="top"><span class="mark" style="color:' + markColor(s.state) + '">' + (MARK[s.state] || '…') + '</span>' +
+      '<span class="adot" style="background:' + ink(ACTIONS[s.action] || ACTIONS.read) + '"></span><span class="cap">' + esc(s.caption) + '</span>' +
+      '<span class="who">' + esc(s.agent) + ' · ' + esc(String(s.ago).replace(' ago', '')) + '</span></div>' +
+      '<div class="detail" style="color:' + (s.state === 'ok' ? css('--muted') : markColor(s.state)) + '">' + esc(detail) + '</div></div>';
   }
 
   function fileRow(f) {
-    var chips = f.agents.map(function (a) { return '<span class="chip" title="' + esc(a.name) + '" style="background:' + a.color + '"></span>'; }).join('');
+    var chips = f.agents.map(function (a) { return '<span class="chip" title="' + esc(a.name) + '" style="background:' + ink(a.color) + '"></span>'; }).join('');
     return '<div class="file" title="' + esc(f.path) + '"><span class="fname">' + esc(f.name) + '</span>' +
       (f.background ? '<span class="tag" title="Used outside the model open in this window">background</span>' : '') +
-      '<span class="fmeta">' + f.calls + ' calls · ' + esc(f.ago) + '</span>' + chips + '</div>';
+      '<span class="fmeta">' + f.calls + ' calls · ' + esc(String(f.ago).replace(' ago', '')) + '</span>' + chips + '</div>';
   }
 
   // Fill a scroller, keep where the person scrolled to; a new row on top moves the offset so the same rows stay in view.
@@ -143,37 +172,40 @@
 
   function render(v) {
     view = v;
+    document.body.className = v.dark ? 'dark' : '';
     var working = v.agents.some(function (a) { return a.state === 'working'; }), waiting = v.agents.some(function (a) { return a.state === 'queued'; });
     var thinking = v.agents.some(function (a) { return a.state === 'thinking'; });
     var overall = v.paused ? 'Paused' : working ? 'Working' : waiting ? 'Waiting' : thinking ? 'Thinking' : 'Idle';
     document.getElementById('summary').textContent = v.agents.length ? (v.agents.length === 1 ? '1 agent' : v.agents.length + ' agents') + ' · ' + overall : '';
     document.getElementById('agents').innerHTML = v.agents.length
       ? v.agents.slice(0, v.agent_rows).map(agentCard).join('')
-      : '<div class="name">Waiting for an AI app</div><div class="empty">When Claude, ChatGPT, Cursor or another AI app works in ' + esc(v.host) + ' through T3Lab MCP, each step shows here.</div>';
+      : '<div class="card"><div class="name">Waiting for an AI app</div><div class="empty">When Claude, ChatGPT, Cursor or another AI app works in ' + esc(v.host) + ' through T3Lab MCP, each step shows here.</div></div>';
     document.getElementById('paused').style.display = v.paused ? '' : 'none';
 
     var shift = 0;
     if (feedTop) { for (var i = 0; i < v.feed.length; i++) { if (stepKey(v.feed[i]) === feedTop) { shift = i; break; } } }
     feedTop = stepKey(v.feed[0]);
-    document.getElementById('feedCount').textContent = v.feed.length > v.feed_shown ? v.feed.length + ' steps · scroll for more' : '';
+    document.getElementById('feedCount').textContent = v.feed.length ? v.feed.length + ' steps' : '';
     fill(document.getElementById('feed'), v.feed.length ? v.feed.map(stepRow).join('') : '<div class="empty">Nothing yet.</div>', v.feed_shown, '--row', shift);
-    document.getElementById('fileCount').textContent = v.files.length > v.files_shown ? v.files.length + ' files · scroll for more' : '';
+    document.getElementById('fileCount').textContent = v.files.length ? String(v.files.length) : '';
     fill(document.getElementById('files'), v.files.length ? v.files.map(fileRow).join('') : '<div class="empty">No file yet.</div>', v.files_shown, '--frow', 0);
 
     document.getElementById('onModel').checked = v.show_on_model;
     document.getElementById('onModel').disabled = !v.overlay;
+    document.getElementById('onModelBox').className = 'switch' + (v.overlay ? '' : ' off');
     document.getElementById('follow').checked = v.follow;
     document.getElementById('follow').disabled = !v.show_on_model;
+    document.getElementById('followBox').className = 'switch' + (v.show_on_model ? '' : ' off');
     var pause = document.getElementById('pause');
     pause.textContent = v.paused ? 'Resume' : 'Pause';
     pause.className = v.paused ? 'on' : '';
     var sel = document.getElementById('select');
-    sel.textContent = v.touched > 0 ? 'Select changes (' + v.touched + ')' : 'Select changes';
+    sel.textContent = v.touched > 0 ? 'Select ' + v.touched : 'Select';
     sel.disabled = v.touched === 0;
   }
 
-  document.getElementById('onModel').onclick = function () { act('show_on_model', this.checked); };
-  document.getElementById('follow').onclick = function () { act('follow', this.checked); };
+  document.getElementById('onModel').onchange = function () { act('show_on_model', this.checked); };
+  document.getElementById('follow').onchange = function () { act('follow', this.checked); };
   document.getElementById('pause').onclick = function () { act('pause', view && !view.paused); };
   document.getElementById('select').onclick = function () { act('select'); };
   document.getElementById('replay').onclick = function () { act('replay'); };

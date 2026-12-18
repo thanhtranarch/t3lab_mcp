@@ -24,6 +24,8 @@ jobs:
         run: ruby tests/test_conductor.rb
       - name: Review before apply + wire protocol 1
         run: ruby tests/test_preview.rb
+      - name: Agent Cursors label layout (Ruby and Python against one fixture)
+        run: ruby tests/test_cursor_layout.rb && python -I tests/test_cursor_layout.py
       - name: Tools snapshot up to date
         run: ruby scripts/gen_tools_snapshot.rb --check
       - name: Bridge smoke (real server on a fake SketchUp API)
