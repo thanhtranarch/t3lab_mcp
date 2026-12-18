@@ -270,7 +270,7 @@ namespace T3LabRevit.Core
                 agent.Calls++;
             }
             Refresh(false);
-            if (ShowOnModel) CursorUi.PointerState(agent.Name, CursorUi.PointerMode.Working, step.Caption + "…");
+            if (ShowOnModel) CursorUi.PointerState(agent.Name, T3Style.CursorState.Working, step.Caption + "…");
             return step;
         }
 
@@ -400,7 +400,9 @@ namespace T3LabRevit.Core
             Refresh(false);
             if (!ShowOnModel || agent == null) return;
             if (step.State == StepState.Ok || step.DeletedBoxes.Count > 0) Entry.Main?.Post(app => ShowOnModelNow(app, agent, step));
-            else CursorUi.PointerState(agent.Name, CursorUi.PointerMode.Done, step.State == StepState.Busy ? "waiting for Revit" : step.State == StepState.Refused ? "paused" : "failed");
+            else if (step.State == StepState.Busy) CursorUi.PointerState(agent.Name, T3Style.CursorState.Waiting, T3Style.WaitingCaption("Revit", (int)step.Seconds));
+            else if (step.State == StepState.Refused) CursorUi.PointerState(agent.Name, T3Style.CursorState.Paused, T3Style.PausedCaption);
+            else CursorUi.PointerState(agent.Name, T3Style.CursorState.Failed, T3Style.FailedCaption(step.Error));
         }
 
         static bool IsChange(AgentStep s) => s.Action != ActionKind.Read && s.Action != ActionKind.View;
@@ -447,7 +449,7 @@ namespace T3LabRevit.Core
                 name = agent.Name;
             }
             Refresh(false);
-            if (done && Enabled && ShowOnModel) CursorUi.PointerState(name, CursorUi.PointerMode.Finished, "done");
+            if (done && Enabled && ShowOnModel) CursorUi.PointerState(name, T3Style.CursorState.Done, "Plan done");
         }
 
         static string Clip(string s, int max) => s.Length <= max ? s : s.Substring(0, max - 1) + "…";
@@ -812,6 +814,19 @@ namespace T3LabRevit.Core
             return ids.Select(i => doc.GetElement(Id.Make(i))).Where(e => e != null).Take(MaxCapture).ToList();
         }
 
+        /// <summary>Revit's view background is dark (Options > Graphics, or the dark canvas theme of 2024+): the cursors then
+        /// use the night values of their colours and a light label. Main thread.</summary>
+        static bool DarkCanvas(UIApplication app)
+        {
+            try
+            {
+                Autodesk.Revit.DB.Color c = app.Application.BackgroundColor;
+                if (c == null || !c.IsValid) return Entry.DarkTheme;
+                return 0.2126 * c.Red + 0.7152 * c.Green + 0.0722 * c.Blue < 128;
+            }
+            catch (Exception) { return Entry.DarkTheme; }
+        }
+
         /// <summary>
         /// Screen rectangles (physical px) of what a step touched, in every open view of the active model, coloured like the
         /// bar (created, changed, deleted, read: T3Style), plus the draw-along path. Null when the step's model is not active.
@@ -832,7 +847,7 @@ namespace T3LabRevit.Core
                 {
                     Agent = agent.Name, Color = agent.Color, Caption = step.Caption, Action = step.Action,
                     Failed = step.State != StepState.Ok, Change = IsChange(step),
-                    Subject = IsChange(step) ? Subject(elements) : null,
+                    Subject = IsChange(step) ? Subject(elements) : null, DarkCanvas = DarkCanvas(app),
                 };
                 var labels = new Dictionary<long, string>();
                 foreach (UIView uiv in uidoc.GetOpenUIViews())
@@ -853,6 +868,7 @@ namespace T3LabRevit.Core
                         CursorUi.Box r = p.Project(b, label, false);
                         if (r == null) continue;
                         r.Color = created.Contains(key) ? made : changed;
+                        r.Action = created.Contains(key) ? "Create" : IsChange(step) ? "Modify" : "Read";
                         frame.Boxes.Add(r);
                     }
                     foreach (BoundingBoxXYZ b in step.DeletedBoxes.Take(MaxBoxes))
@@ -860,6 +876,7 @@ namespace T3LabRevit.Core
                         CursorUi.Box r = p.Project(b, "deleted", true);
                         if (r == null) continue;
                         r.Color = CursorUi.ToMedia(T3Style.Action("Delete"));
+                        r.Action = "Delete";
                         frame.Boxes.Add(r);
                     }
                     // draw-along: in the active view the cursor follows each new wall, grid, beam or line from start to end
