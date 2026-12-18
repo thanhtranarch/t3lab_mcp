@@ -5,7 +5,7 @@ require 'extensions.rb'
 
 module T3Lab
   module SketchUpMCP
-    VERSION = '1.2.0'.freeze
+    VERSION = '1.2.1'.freeze
     PLUGIN_DIR = File.join(File.dirname(__FILE__), 't3lab_sketchup_mcp').freeze
 
     unless file_loaded?(__FILE__)

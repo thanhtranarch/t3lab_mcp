@@ -362,7 +362,7 @@ module FakeHost
 end
 
 require 'json'
-module T3Lab; module SketchUpMCP; VERSION = '1.2.0'; end; end
+module T3Lab; module SketchUpMCP; VERSION = '1.2.1'; end; end
 require 't3style'
 require 'registry'
 require 'conductor'
