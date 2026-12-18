@@ -7,7 +7,7 @@
    start in time comes back tekla_busy), --tier=read hides and refuses changes, the command line, the Agent Bar --dump.
 3. Wire protocol 1 (the token) and review before apply: dry_run, apply with the preview_token, stale_preview, and the
    bridge guard: dry_run is never sent to an agent whose health does not list it (an old agent would write).
-Ports 49930-49932 and a temporary APPDATA.
+Three free ports from 49930 up (Windows can reserve some, WinError 10013) and a temporary APPDATA.
 """
 import socket
 
@@ -23,7 +23,28 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BRIDGE = os.path.join(ROOT, "bridge", "t3lab_tekla_bridge.py")
 BAR = os.path.join(ROOT, "bridge", "t3lab_agent_bar.py")
 FAKE = os.path.join(ROOT, "tests", "mock_tekla.py")
-PORT = 49931
+
+
+def free_base(start=49930, tries=300):
+    """The first of three ports in a row this machine lets us bind (Windows reserves ranges for Hyper-V and the like)."""
+    for base in range(start, start + 3 * tries, 3):
+        socks = []
+        try:
+            for p in range(base, base + 3):
+                s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                socks.append(s)
+                s.bind(("127.0.0.1", p))
+            return base
+        except OSError:
+            continue
+        finally:
+            for s in socks:
+                s.close()
+    raise SystemExit("no three free ports from {}".format(start))
+
+
+BASE = free_base()
+PORT, OLD_PORT = BASE + 1, BASE + 2
 failed = []
 
 
@@ -74,7 +95,7 @@ def text(result):
 
 def main():
     appdata = tempfile.mkdtemp(prefix="t3lab_tk_")
-    env = dict(os.environ, APPDATA=appdata, T3LABTEKLA_PORT_RANGE="49930-49932", T3LABTEKLA_NO_AUTOSTART="1")
+    env = dict(os.environ, APPDATA=appdata, T3LABTEKLA_PORT_RANGE="{}-{}".format(BASE, OLD_PORT), T3LABTEKLA_NO_AUTOSTART="1")
 
     c = Client(env)
     r = c.init()
@@ -187,19 +208,19 @@ def main():
         os.remove(os.path.join(appdata, "T3LabTekla", "paused"))
 
         # the bridge guard: an agent of 1.0.0 (no "dry_run" in health) never gets dry_run, it would ignore it and write
-        old = subprocess.Popen([sys.executable, "-I", FAKE], env=dict(env, T3LABTEKLA_PORT_RANGE="49932-49932", T3LABTEKLA_MOCK_OLD="1"),
+        old = subprocess.Popen([sys.executable, "-I", FAKE], env=dict(env, T3LABTEKLA_PORT_RANGE="{0}-{0}".format(OLD_PORT), T3LABTEKLA_MOCK_OLD="1"),
                                stdout=subprocess.PIPE)
         try:
-            check("old mock agent starts", "49932" in old.stdout.readline().decode())
-            res = c.call("delete_objects", {"ids": [1001], "dry_run": True, "tekla_port": 49932})
+            check("old mock agent starts", str(OLD_PORT) in old.stdout.readline().decode())
+            res = c.call("delete_objects", {"ids": [1001], "dry_run": True, "tekla_port": OLD_PORT})
             body = json.loads(text(res)) if res.get("isError") else {}
             check("guard: dry_run to an old agent is refused by the bridge", body.get("error_code") == "dry_run_unsupported" and body.get("nothing_ran") is True, res)
-            res = c.call("set_user_properties", {"ids": [1001], "properties": {"LOT": 5}, "preview_token": "pv1:" + "0" * 64, "tekla_port": 49932})
+            res = c.call("set_user_properties", {"ids": [1001], "properties": {"LOT": 5}, "preview_token": "pv1:" + "0" * 64, "tekla_port": OLD_PORT})
             check("guard: preview_token to an old agent is refused too", json.loads(text(res)).get("error_code") == "dry_run_unsupported", res)
-            st = json.loads(text(c.call("get_status", {"tekla_port": 49932})))
+            st = json.loads(text(c.call("get_status", {"tekla_port": OLD_PORT})))
             check("guard: the old agent changed nothing", st["writes"] == 0 and "1001" in st["udas"], st)
-            res = c.call("set_user_properties", {"ids": [1001], "properties": {"LOT": 5}, "dry_run": False, "tekla_port": 49932})
-            st = json.loads(text(c.call("get_status", {"tekla_port": 49932})))
+            res = c.call("set_user_properties", {"ids": [1001], "properties": {"LOT": 5}, "dry_run": False, "tekla_port": OLD_PORT})
+            st = json.loads(text(c.call("get_status", {"tekla_port": OLD_PORT})))
             check("guard: dry_run=false is a plain call (sent without it)", not res.get("isError") and st["writes"] == 1, (res, st))
         finally:
             old.kill()
