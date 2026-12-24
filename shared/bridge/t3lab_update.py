@@ -475,6 +475,12 @@ def powershell(script, args):
     return ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script] + list(args)
 
 
+def powershell_env():
+    """The environment for powershell(): without PSModulePath, which Windows PowerShell then sets up itself. Under PowerShell 7
+    (the install line pasted there) it names the modules of version 7, and Expand-Archive fails with them."""
+    return {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}
+
+
 def install(host, info, work=None, appdata=None, plugins=None, opener=None, run=None, say=print):
     """Download the release info names and install it. Returns {ok, restart, in_use, steps}; raises UpdateError."""
     if info.get("state") != "update" or not info.get("installable"):
@@ -506,7 +512,8 @@ def apply(host, info, package, work, appdata=None, plugins=None, run=None, say=p
         if not os.path.isfile(script):
             raise UpdateError("T3LabRevitMCP.zip has no T3LabRevitMCP/install.ps1")
         say("Run install.ps1 -Source T3LabRevitMCP.zip -Yes -NoClients ...")
-        code = run(powershell(script, ["-Source", package, "-Yes", "-NoClients", "-Python", console_python()]))
+        code = run(powershell(script, ["-Source", package, "-Yes", "-NoClients", "-Python", console_python()]),
+                   env=powershell_env())
         result.update(ok=code == 0, steps=["install.ps1 exit code {}".format(code)])
     else:
         unpacked = safe_extract(package, os.path.join(work, "unpacked"))
