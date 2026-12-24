@@ -79,4 +79,7 @@ Edit `shared/` and `hosts/`, never `build/`. Paths and commands in an app's own 
 
 ## License
 
-`hosts/revit` is under the [MIT License](hosts/revit/LICENSE). Everything else is © T3Lab, as in the repositories it came from.
+[MIT License](LICENSE) · © T3Lab. It covers the T3Lab code in this repository.
+
+The release zips also carry libraries of other owners, each under its own license: IronPython and .NET libraries (Revit), the Tekla Open API
+of Trimble and its dependencies (Tekla).

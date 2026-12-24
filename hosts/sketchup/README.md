@@ -283,4 +283,4 @@ inside SketchUp. Supported: SketchUp 2021–2026 on Windows.
 
 ## License
 
-© T3Lab
+[MIT License](../../LICENSE) · © T3Lab

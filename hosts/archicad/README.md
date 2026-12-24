@@ -288,4 +288,4 @@ parameters follow the Tapir documentation and can differ between Tapir versions:
 
 ## License
 
-© T3Lab
+[MIT License](../../LICENSE) · © T3Lab

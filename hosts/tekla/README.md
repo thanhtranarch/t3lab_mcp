@@ -279,4 +279,4 @@ agent (`tests/mock_tekla.py`), not inside Tekla.
 
 ## License
 
-© T3Lab
+[MIT License](../../LICENSE) · © T3Lab
