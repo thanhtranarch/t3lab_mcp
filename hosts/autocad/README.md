@@ -510,4 +510,4 @@ Planned (not done yet), in order:
 
 ## License
 
-© T3Lab
+[MIT License](../../LICENSE) · © T3Lab
