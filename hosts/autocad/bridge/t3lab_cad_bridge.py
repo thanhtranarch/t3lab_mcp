@@ -63,7 +63,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-BRIDGE_VERSION = "1.3.0"      # one version for every T3Lab MCP (Revit, CAD, SketchUp, Archicad, Tekla)
+BRIDGE_VERSION = "1.3.1"      # one version for every T3Lab MCP (Revit, CAD, SketchUp, Archicad, Tekla)
 HOST = "AutoCAD"              # the app name on the T3Lab Agent Bar
 SERVER_NAME = "t3lab-cad-mcp"
 

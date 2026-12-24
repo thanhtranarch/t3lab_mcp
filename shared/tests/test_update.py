@@ -181,12 +181,16 @@ def main():
         appdata = os.path.join(tmp, host, "appdata")
         plugins = os.path.join(tmp, host, "Plugins")
         os.makedirs(plugins)
-        ran = []
+        ran, envs = [], []
+        os.environ["PSModulePath"] = "C:\\Program Files\\PowerShell\\7\\Modules"
         result = u.install(host, info, work=os.path.join(tmp, host, "work"), appdata=appdata, plugins=plugins, opener=opener,
-                           run=lambda cmd, **kw: ran.append(cmd) or 0, say=lambda s: None)
+                           run=lambda cmd, **kw: ran.append(cmd) or envs.append(kw.get("env")) or 0, say=lambda s: None)
+        del os.environ["PSModulePath"]
         if host == "Revit":
             check(host + ": runs the release's install.ps1 for this user", result["ok"] and len(ran) == 1
                   and ran[0][0] == "powershell.exe" and ran[0][5].endswith("install.ps1") and "-Source" in ran[0], ran)
+            check(host + ": install.ps1 does not get the module path of PowerShell 7", envs[0].get("PATH") == os.environ.get("PATH")
+                  and not [k for k in envs[0] if k.upper() == "PSMODULEPATH"], envs)
         else:
             check(host + ": copies the zip's folder into the data folder", result["ok"] and all(r[0] == "taskkill.exe" for r in ran) and
                   u.installed_version(host, appdata) == "1.2.0", result)

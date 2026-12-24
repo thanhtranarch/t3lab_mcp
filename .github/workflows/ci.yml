@@ -171,6 +171,15 @@ jobs:
             if (Test-Path "$env:APPDATA\$d") { throw "$d left behind" }
           }
           if ((Get-Content "$env:USERPROFILE\.cursor\mcp.json" -Raw) -match "t3lab-") { throw "an entry left behind" }
+      - name: The install line pasted into PowerShell 7
+        shell: pwsh
+        run: |
+          & .\dist\install.ps1 install revit --source dist --no-clients
+          if ($LASTEXITCODE -ne 0) { throw "exit $LASTEXITCODE" }
+          if (-not (Test-Path "$env:APPDATA\Autodesk\Revit\Addins\2026\T3LabRevit.addin")) { throw "no Revit add-in" }
+          & "$env:LOCALAPPDATA\T3LabMCP\t3lab-mcp.cmd" remove revit --yes
+          if ($LASTEXITCODE -ne 0) { throw "exit $LASTEXITCODE" }
+          foreach ($d in "T3LabRevit", "Autodesk\Revit\Addins\2026\T3LabRevit.addin") { if (Test-Path "$env:APPDATA\$d") { throw "$d left behind" } }
       - name: Revit's own installer over an old T3LabRevitMCP folder, then check, connect and uninstall
         run: |
           # the files it leaves are the test, not its exit code
