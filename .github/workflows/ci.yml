@@ -137,13 +137,21 @@ jobs:
           }
       - name: An AI app's own command line starts each server
         run: |
-          $servers = (Get-Content "$env:USERPROFILE\.cursor\mcp.json" -Raw | ConvertFrom-Json).mcpServers
-          $init = '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}'
-          foreach ($s in $servers.PSObject.Properties) {
-            $answer = $init | & $s.Value.command $s.Value.args | Select-Object -First 1
-            if ($answer -notmatch [regex]::Escape($s.Name)) { throw "$($s.Name): $answer" }
-            Write-Host "$($s.Name) answers"
-          }
+          @'
+          import json, os, subprocess
+          with open(os.path.expanduser("~/.cursor/mcp.json"), encoding="utf-8") as f:
+              servers = json.load(f)["mcpServers"]
+          assert len(servers) == 5, list(servers)
+          ask = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+              "protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": {"name": "ci", "version": "1"}}}
+          for name, s in servers.items():
+              p = subprocess.run([s["command"]] + s["args"], input=(json.dumps(ask) + "\n").encode(), capture_output=True, timeout=60)
+              info = json.loads(p.stdout.splitlines()[0])["result"]["serverInfo"]
+              assert info["version"] == open("VERSION").read().strip(), info
+              print(name, info)
+          '@ | Set-Content ask.py -Encoding ASCII
+          & "$env:LOCALAPPDATA\T3LabMCP\python\python.exe" -I ask.py
+          exit $LASTEXITCODE
       - name: The Tekla agent runs, and exits without Tekla
         run: |
           $exe = "$env:APPDATA\T3LabTekla\agent\2025\T3LabTekla.exe"

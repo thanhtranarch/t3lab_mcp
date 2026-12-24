@@ -164,6 +164,18 @@ def install_app(app, rel, source, work):
         raise Stop("; ".join(result["steps"] + ["in use: " + p for p in result["in_use"]]))
 
 
+def launcher(python):
+    """The .cmd. cmd.exe reads it in the console's code page, so a user name with accents is written as its variable; only
+    another path with accents needs chcp (which stays on in the user's console)."""
+    for name in ("LOCALAPPDATA", "APPDATA", "USERPROFILE", "ProgramFiles"):
+        folder = os.environ.get(name)
+        if folder and os.path.normcase(python).startswith(os.path.normcase(folder.rstrip("\\/") + os.sep)):
+            python = "%{}%{}".format(name, python[len(folder.rstrip("\\/")):])
+            break
+    utf8 = "" if all(ord(c) < 128 for c in python) else "chcp 65001 >nul\n"
+    return '@echo off\n{}"{}" -I "%~dp0t3lab-mcp.pyz" %*\n'.format(utf8, python)
+
+
 def keep_me():
     """This program next to its Python, for later: %LOCALAPPDATA%\\T3LabMCP\\t3lab-mcp.cmd status"""
     os.makedirs(HOME, exist_ok=True)
@@ -172,7 +184,7 @@ def keep_me():
         shutil.copyfile(ME, mine + ".part")
         os.replace(mine + ".part", mine)
     with open(os.path.join(HOME, "t3lab-mcp.cmd"), "w", encoding="utf-8", newline="\r\n") as f:
-        f.write('@echo off\nchcp 65001 >nul\n"{}" -I "%~dp0t3lab-mcp.pyz" %*\n'.format(u.console_python()))
+        f.write(launcher(u.console_python()))
 
 
 def install(apps, clients, source):
@@ -442,7 +454,7 @@ def main(argv):
         if command in ("status", "doctor"):
             rep = report(command == "doctor")
             if opts.get("json"):
-                print(json.dumps(rep, ensure_ascii=False))
+                print(json.dumps(rep))                 # ASCII: PowerShell 5.1 reads a pipe in the console's code page
                 return 0
             return show(rep, command == "doctor")
         if command == "install":

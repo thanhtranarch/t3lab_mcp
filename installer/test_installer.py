@@ -177,6 +177,13 @@ def main():
             new_pyz, "install", "--no-clients", "tekla"], ran)
         check("update: nothing newer, nothing runs", m.update({"tekla": version}, newest=pyz, run=lambda c: 1 / 0) == 0)
 
+        old_env = os.environ.get("LOCALAPPDATA")
+        os.environ["LOCALAPPDATA"] = "/u/Th\u00e0nh/Local"
+        text, other = m.launcher("/u/Th\u00e0nh/Local/T3LabMCP/python/python.exe"), m.launcher("/\u00e9/python.exe")
+        os.environ.pop("LOCALAPPDATA") if old_env is None else os.environ.update(LOCALAPPDATA=old_env)
+        check("t3lab-mcp.cmd: a user name with accents, the console's code page left alone", "%LOCALAPPDATA%/T3LabMCP" in text and
+              "chcp" not in text and text.isascii() and "chcp 65001" in other, text)
+
         # Claude Desktop open: not written now, a waiting copy adds it; here it is told not to wait long
         os.makedirs(os.path.join(p["appdata"], "Claude"))
         desktop = os.path.join(p["appdata"], "Claude", "claude_desktop_config.json")
