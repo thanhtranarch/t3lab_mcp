@@ -1,7 +1,7 @@
 """T3Lab AutoCAD MCP bridge: MCP over stdio (Claude Desktop / Claude Code) to the
 T3LabCAD add-in running inside AutoCAD.
 
-Deployed to %APPDATA%/T3LabCAD/bridge.py by scripts/install.ps1, and the client
+Deployed to %APPDATA%/T3LabCAD/bridge.py by the T3Lab MCP installer, and the client
 config points there (run with `python -I`, so a polluted PYTHONPATH such as
 pyRevit's cannot break the interpreter).
 
@@ -63,7 +63,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-BRIDGE_VERSION = "1.2.4"      # one version for every T3Lab MCP (Revit, CAD, SketchUp, Archicad, Tekla)
+BRIDGE_VERSION = "1.3.0"      # one version for every T3Lab MCP (Revit, CAD, SketchUp, Archicad, Tekla)
 HOST = "AutoCAD"              # the app name on the T3Lab Agent Bar
 SERVER_NAME = "t3lab-cad-mcp"
 

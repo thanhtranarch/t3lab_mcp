@@ -114,10 +114,10 @@ module T3Lab
     def self.open_settings
       dir = data_dir
       script = File.join(dir, 't3lab_mcp_settings.py')
-      return UI.messagebox("MCP Connection is missing: #{script}\nRun scripts/install.ps1 again.") unless File.exist?(script)
+      return UI.messagebox("MCP Connection is missing: #{script}\nInstall T3Lab MCP again.") unless File.exist?(script)
 
       python = settings_python(dir)
-      return UI.messagebox('No Python 3 found. Run scripts/install.ps1 again: it records the one it uses.') unless python
+      return UI.messagebox('No Python 3 found. Install T3Lab MCP again: it records the one it uses.') unless python
 
       Process.detach(Process.spawn(python, '-I', script, '--host=SketchUp'))
     rescue StandardError => e
@@ -206,7 +206,7 @@ module T3Lab
         args << "--plugins=#{plugins}" if plugins
         Process.detach(Process.spawn(*args))
         UI.messagebox("The update to #{latest} runs in its own window and says Done when it has finished. Then restart SketchUp.")
-      elsif info['page'].to_s.start_with?('https://github.com/thanhtranarch/t3lab_mcp-sketchup/releases')
+      elsif info['page'].to_s.start_with?('https://github.com/thanhtranarch/t3lab_mcp/releases')
         UI.openURL(info['page'])
       end
     end

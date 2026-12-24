@@ -2,7 +2,8 @@
 
     python -I register_mcp.py --bridge <bridge.py> --python <python.exe> [--clients all|a,b] [--check [--json]] [--remove] [--dry-run] [--force]
 
-Clients: claude-desktop, claude-code, codex, cursor, vscode, copilot, gemini, antigravity, windsurf.
+Clients: claude-desktop, claude-code, codex, cursor, vscode, copilot, gemini, antigravity, windsurf, cline, opencode, kiro,
+amazon-q, lm-studio (the same 14 apps as T3Lab Harness).
 "all" (default) = every client whose config folder or CLI exists; a client named explicitly is written even if not found.
 Each config file is backed up (<file>.bak-<time>, the newest 3 kept) before the first change; other servers and settings
 are kept, and so are the user's own additions to our entry: options after the bridge path (--tier=read, --deny=...), env and
@@ -154,6 +155,31 @@ def copilot_home():
     return os.environ.get("COPILOT_HOME") or os.path.join(HOME, ".copilot")
 
 
+def cline_dirs():
+    """Cline's own folder in each VS Code edition."""
+    return [os.path.join(u, "globalStorage", "saoudrizwan.claude-dev") for u in vscode_user_dirs()]
+
+
+def cline_paths():
+    dirs = [d for d in cline_dirs() if os.path.isdir(d)] or cline_dirs()[:1]
+    return [os.path.join(d, "settings", "cline_mcp_settings.json") for d in dirs]
+
+
+def opencode_dir():
+    return os.path.join(XDG_CONFIG, "opencode")                  # ~/.config/opencode on Windows too
+
+
+def lm_studio_home():
+    """~/.lmstudio, or the folder the user moved it to (LM Studio writes that path into ~/.lmstudio-home-pointer)."""
+    try:
+        moved = read_text(os.path.join(HOME, ".lmstudio-home-pointer")).strip()
+        if os.path.isabs(moved):
+            return moved
+    except (OSError, ValueError):
+        pass
+    return os.path.join(HOME, ".lmstudio")
+
+
 def which(name):
     return shutil.which(name)
 
@@ -173,6 +199,15 @@ CLIENTS = [
     ("antigravity", "Antigravity", "json", lambda: [antigravity_path()], antigravity_found, "mcpServers", {}),
     ("windsurf", "Windsurf", "json", lambda: [os.path.join(HOME, ".codeium", "windsurf", "mcp_config.json")],
      lambda: os.path.isdir(os.path.join(HOME, ".codeium", "windsurf")), "mcpServers", {}),
+    ("cline", "Cline", "json", cline_paths, lambda: any(os.path.isdir(d) for d in cline_dirs()), "mcpServers", {}),
+    ("opencode", "OpenCode", "json", lambda: [os.path.join(opencode_dir(), "opencode.json")],
+     lambda: os.path.isdir(opencode_dir()) or bool(which("opencode")), "mcp", {"type": "local", "enabled": True}),
+    ("kiro", "Kiro", "json", lambda: [os.path.join(HOME, ".kiro", "settings", "mcp.json")],
+     lambda: os.path.isdir(os.path.join(HOME, ".kiro")) or bool(which("kiro")), "mcpServers", {}),
+    ("amazon-q", "Amazon Q", "json", lambda: [os.path.join(HOME, ".aws", "amazonq", "mcp.json")],
+     lambda: os.path.isdir(os.path.join(HOME, ".aws", "amazonq")), "mcpServers", {}),
+    ("lm-studio", "LM Studio", "json", lambda: [os.path.join(lm_studio_home(), "mcp.json")],
+     lambda: os.path.isdir(lm_studio_home()), "mcpServers", {}),
 ]
 SPEC = {c[0]: c for c in CLIENTS}
 ALL = [c[0] for c in CLIENTS]
@@ -415,13 +450,34 @@ def judge(cur, python, bridge):
     return "connected", ""
 
 
+OPENCODE = "mcp"                                                  # OpenCode's top-level key
+
+
+def plain_entry(top, e):
+    """OpenCode's {"command": [program, args...], "environment"} as the {"command", "args"} every other app uses."""
+    if top != OPENCODE or not isinstance(e, dict) or not isinstance(e.get("command"), list):
+        return e
+    out = {k: v for k, v in e.items() if k != "command"}
+    out["command"], out["args"] = (e["command"] or [""])[0], list(e["command"][1:])
+    return out
+
+
+def app_entry(top, e):
+    """The other way round: our entry in the app's own shape."""
+    if top != OPENCODE:
+        return e
+    out = {k: v for k, v in e.items() if k not in ("command", "args")}
+    out["command"] = [e["command"]] + list(e["args"])
+    return out
+
+
 def wanted_entry(old, python, bridge, extra):
     """Our entry with the user's own additions kept: other fields, env, options after the bridge path."""
     e = dict(old) if isinstance(old, dict) else {}
     for key in ("url", "httpUrl", "serverUrl"):
         e.pop(key, None)                                           # a remote server of the same name: now ours, stdio
     if e.get("type") not in (None, "stdio"):
-        e["type"] = "stdio"
+        e["type"] = extra.get("type", "stdio")                     # OpenCode calls it "local"
     for k, v in extra.items():
         e.setdefault(k, v)
     e["command"] = python
@@ -446,7 +502,7 @@ def json_current(path, top):
     if not isinstance(data, dict):
         raise Failed("{}: unexpected JSON shape".format(os.path.basename(path)))
     servers = data.get(top)
-    return servers.get(NAME) if isinstance(servers, dict) else None
+    return plain_entry(top, servers.get(NAME)) if isinstance(servers, dict) else None
 
 
 def do_json(path, top, python, bridge, extra, mode, dry, backed_up):
@@ -470,7 +526,7 @@ def do_json(path, top, python, bridge, extra, mode, dry, backed_up):
     base = (servers or {}).get(NAME)
     if base is None and old:
         base = servers[old[0]]                                     # the old name's own options move over
-    new = wanted_entry(base, python, bridge, extra)
+    new = app_entry(top, wanted_entry(plain_entry(top, base), python, bridge, extra))
     if isinstance(servers, dict) and servers.get(NAME) == new and not old:
         return "unchanged", "already registered"
     if dry:
@@ -855,7 +911,7 @@ def check_client(key, python, bridge, explicit):
     else:
         rec["path"] = (paths() or [""])[0]
     if python and bridge:
-        rec["wanted"] = wanted_entry(rec["current"], python, bridge, extra) if kind != "toml" else \
+        rec["wanted"] = app_entry(top, wanted_entry(rec["current"], python, bridge, extra)) if kind != "toml" else \
             {"command": python, "args": ["-I", bridge] + user_tail(rec["current"])}
     if key == "claude-desktop" and rec["status"] in ("stale", "not_connected") and (found or explicit) and claude_desktop_running():
         rec["status"], rec["reason"] = "needs_quit", "Claude Desktop is running: quit it, then Connect"

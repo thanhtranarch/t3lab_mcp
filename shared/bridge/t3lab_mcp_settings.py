@@ -378,6 +378,10 @@ def register_script(host, appdata=None):
 
 # --------------------------------------------------------------------------- Python (one search, as install.ps1 and the add-ins)
 
+# the embeddable Python the common installer sets up when the PC has none, for every T3Lab MCP
+SHARED_PYTHON = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "T3LabMCP", "python", "python.exe")
+
+
 def _console(exe):
     """python.exe, not pythonw.exe: the AI apps read the bridge's stdout."""
     if exe and exe.lower().endswith("pythonw.exe"):
@@ -400,7 +404,7 @@ def _version_key(path):
 
 
 def find_pythons(host=None, appdata=None):
-    """Every Python 3 on this PC, in install.ps1's order: <data folder>/python (embedded), the py launcher, python / python3
+    """Every Python 3 on this PC, in install.ps1's order: <data folder>/python and T3LabMCP/python (embedded), the py launcher, python / python3
     on PATH (not the WindowsApps stub), %LOCALAPPDATA%/Programs/Python, Program Files, C:/Python3*; this one last."""
     out = []
 
@@ -410,6 +414,7 @@ def find_pythons(host=None, appdata=None):
     if os.name == "nt":
         if host:
             add(os.path.join(data_dir(host, appdata), "python", "python.exe"))
+        add(SHARED_PYTHON)
         launcher = shutil.which("py")
         if launcher:
             try:
@@ -443,6 +448,8 @@ def python_path(host=None, appdata=None):
         embedded = os.path.join(data_dir(host, appdata), "python", "python.exe")
         if os.path.isfile(embedded):
             return embedded
+        if os.path.isfile(SHARED_PYTHON) and not os.path.isfile(_console(sys.executable or "")):
+            return SHARED_PYTHON
     return _console(sys.executable or "python")
 
 
@@ -499,6 +506,11 @@ UI_ROWS = (
     ("gemini", "Gemini CLI", ("gemini",), "gemini"),
     ("antigravity", "Antigravity", ("antigravity",), None),
     ("windsurf", "Windsurf", ("windsurf",), "windsurf"),
+    ("cline", "Cline", ("cline",), None),
+    ("opencode", "OpenCode", ("opencode",), None),
+    ("kiro", "Kiro", ("kiro",), None),
+    ("amazon-q", "Amazon Q", ("amazon-q",), None),
+    ("lm-studio", "LM Studio", ("lm-studio",), None),
 )
 ROW = {r[0]: r for r in UI_ROWS}
 PART = {"claude-desktop": "Desktop", "claude-code": "Code"}
@@ -1037,7 +1049,7 @@ def run(host, tab="connect", pending=None):
             img = photo(data) if data else None
         if img is not None:
             c.create_image(size // 2, size // 2, image=img)
-        else:                         # no logo (Antigravity): its letter
+        else:                         # no logo (Antigravity, Cline, ...): its letter
             c.create_text(size // 2, size // 2, text=name[:1], font=F["head"], fill=P["t2"])
         return c
 

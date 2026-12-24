@@ -1,6 +1,6 @@
 """T3Lab Archicad MCP bridge: MCP over stdio (Claude Desktop / Claude Code / ChatGPT / Cursor) to a running Archicad.
 
-Deployed to %APPDATA%/T3LabArchicad/bridge.py by scripts/install.ps1, and the client config points there (run with
+Deployed to %APPDATA%/T3LabArchicad/bridge.py by the T3Lab MCP installer, and the client config points there (run with
 `python -I`, so a polluted PYTHONPATH such as pyRevit's cannot break the interpreter).
 
 No add-in of our own: Archicad 25+ serves its JSON API over HTTP on 127.0.0.1:19723-19743 (one port per running
@@ -48,7 +48,7 @@ import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
-BRIDGE_VERSION = "1.2.4"      # one version for every T3Lab MCP (Revit, CAD, SketchUp, Archicad, Tekla)
+BRIDGE_VERSION = "1.3.0"      # one version for every T3Lab MCP (Revit, CAD, SketchUp, Archicad, Tekla)
 HOST = "Archicad"              # the app name on the T3Lab Agent Bar
 SERVER_NAME = "t3lab-archicad-mcp"
 

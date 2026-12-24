@@ -6,17 +6,17 @@ and if the user says Yes, download it and install it for this user (no admin).
     python -I t3lab_update.py --host=Revit --reload                                              restart this app's MCP server
     python -I t3lab_update.py --host=Revit                                                       check, then ask in the terminal
 
-Same file in T3Lab Revit / CAD / SketchUp / Archicad / Tekla MCP (docs/agent-cursors-ui.md); tests/test_update.py too.
-Check: GET https://api.github.com/repos/thanhtranarch/<repo>/releases/latest (no token, CHECK_TIMEOUT s). Its tag vX.Y.Z
+One file for all five T3Lab MCPs; the common installer (installer/) installs with it too.
+Check: GET https://api.github.com/repos/thanhtranarch/t3lab_mcp/releases/latest (no token, CHECK_TIMEOUT s). Its tag vX.Y.Z
 newer than the installed version -> state "update"; same or older, or no release yet (404) -> "latest"; no network ->
 "offline"; anything else (rate limit, bad answer) -> "error". The button reloads the MCP server for every state but "update",
 and for "update" asks first: "Update to X.Y.Z? (installed A.B.C)". Nothing is downloaded or run before that Yes; --install
 needs --expect=<the version the user said Yes to> and refuses when the latest release is another one.
 Install: only the assets named in HOSTS (the files release.yml publishes), from https URLs on DOWNLOAD_HOSTS (every redirect
 is checked), each checked against the SHA-256 GitHub lists for it, saved under %TEMP%\\T3LabUpdate. Anything else: refused,
-and the release page (github.com/thanhtranarch/<repo>/releases/...) is offered instead.
+and the release page (github.com/thanhtranarch/t3lab_mcp/releases/...) is offered instead.
     Revit     T3LabRevitMCP.zip: its own install.ps1 -Source <zip> -Yes -NoClients (AI app configs are left as they are)
-    Tekla     install.ps1 + T3LabTekla.zip: install.ps1 -Source <zip> -NoRegister (it stops the running agents first)
+    Tekla     T3LabTekla.zip: stops the running agents, T3LabTekla/* -> %APPDATA%\\T3LabTekla
     AutoCAD   T3LabCAD.zip: T3LabCAD/* -> %APPDATA%\\T3LabCAD, T3LabCAD.bundle -> %APPDATA%\\Autodesk\\ApplicationPlugins
     SketchUp  T3LabSketchUp.zip: T3LabSketchUp/* -> %APPDATA%\\T3LabSketchUp, the .rbz into --plugins (SketchUp's Plugins folder),
               else into every SketchUp Plugins folder that already has t3lab_sketchup_mcp.rb
@@ -41,20 +41,20 @@ import urllib.parse
 import urllib.request
 import zipfile
 
-OWNER = "thanhtranarch"
+OWNER, REPO = "thanhtranarch", "t3lab_mcp"
 APPDATA = os.environ.get("APPDATA") or os.path.expanduser("~")
 API = "https://api.github.com/repos/{owner}/{repo}/releases/latest"
 CHECK_TIMEOUT = 5.0
 DOWNLOAD_TIMEOUT = 60.0
 DOWNLOAD_HOSTS = ("github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com")
 USER_AGENT = "t3lab-mcp-update"
-# app -> GitHub repo, data folder, the release assets the update uses (release.yml), how they are installed
+# app -> data folder, the release assets the update uses (ci.yml publishes them)
 HOSTS = {
-    "Revit": dict(repo="t3lab_mcp-revit", folder="T3LabRevit", assets=("T3LabRevitMCP.zip",), kind="script"),
-    "AutoCAD": dict(repo="t3lab_mcp-cad", folder="T3LabCAD", assets=("T3LabCAD.zip",), kind="files"),
-    "SketchUp": dict(repo="t3lab_mcp-sketchup", folder="T3LabSketchUp", assets=("T3LabSketchUp.zip",), kind="files"),
-    "Archicad": dict(repo="t3lab_mcp-archicad", folder="T3LabArchicad", assets=("T3LabArchicad.zip",), kind="files"),
-    "Tekla": dict(repo="t3lab_mcp-tekla", folder="T3LabTekla", assets=("T3LabTekla.zip", "install.ps1"), kind="script"),
+    "Revit": dict(folder="T3LabRevit", assets=("T3LabRevitMCP.zip",)),
+    "AutoCAD": dict(folder="T3LabCAD", assets=("T3LabCAD.zip",)),
+    "SketchUp": dict(folder="T3LabSketchUp", assets=("T3LabSketchUp.zip",)),
+    "Archicad": dict(folder="T3LabArchicad", assets=("T3LabArchicad.zip",)),
+    "Tekla": dict(folder="T3LabTekla", assets=("T3LabTekla.zip",)),
 }
 ALIASES = {"cad": "AutoCAD", "acad": "AutoCAD", "su": "SketchUp", "ac": "Archicad", "tekla structures": "Tekla"}
 RESTART = {"Revit": True, "AutoCAD": True, "SketchUp": True, "Archicad": False, "Tekla": False}
@@ -168,14 +168,14 @@ def url_ok(url, hosts=DOWNLOAD_HOSTS):
         return False
 
 
-def page_ok(url, host):
+def page_ok(url):
     """The repo's own release page on github.com: the only page the button opens."""
     return url_ok(url, ("github.com",)) and \
-        urllib.parse.urlsplit(url).path.startswith("/{}/{}/releases".format(OWNER, HOSTS[host]["repo"]))
+        urllib.parse.urlsplit(url).path.startswith("/{}/{}/releases".format(OWNER, REPO))
 
 
-def releases_page(host):
-    return "https://github.com/{}/{}/releases/latest".format(OWNER, HOSTS[host]["repo"])
+def releases_page():
+    return "https://github.com/{}/{}/releases/latest".format(OWNER, REPO)
 
 
 # --------------------------------------------------------------------------- check
@@ -185,9 +185,9 @@ def _open(url, timeout, opener=None):
     return (opener or urllib.request.urlopen)(req, timeout=timeout)
 
 
-def fetch_latest(host, timeout=CHECK_TIMEOUT, opener=None):
+def fetch_latest(timeout=CHECK_TIMEOUT, opener=None):
     """(status, release or reason): ('ok', {...}), ('none', '404'), ('offline', why), ('error', why)."""
-    url = API.format(owner=OWNER, repo=HOSTS[host]["repo"])
+    url = API.format(owner=OWNER, repo=REPO)
     try:
         resp = _open(url, timeout, opener)
         try:
@@ -230,9 +230,9 @@ def pick_assets(host, release):
 def check(host, installed=None, timeout=CHECK_TIMEOUT, opener=None, appdata=None):
     """What the Update button shows. state: update | latest | offline | error. Never downloads anything."""
     installed = installed or installed_version(host, appdata)
-    info = dict(host=host, installed=show_version(installed), latest=None, tag=None, page=releases_page(host), assets={},
+    info = dict(host=host, installed=show_version(installed), latest=None, tag=None, page=releases_page(), assets={},
                 installable=False, why=None)
-    status, data = fetch_latest(host, timeout, opener)
+    status, data = fetch_latest(timeout, opener)
     if status == "none":
         info.update(state="latest", why="no release published yet")
         return info
@@ -241,7 +241,7 @@ def check(host, installed=None, timeout=CHECK_TIMEOUT, opener=None, appdata=None
         return info
     tag = data.get("tag_name") or ""
     info.update(tag=tag, latest=show_version(tag) if parse_version(tag) else None)
-    if page_ok(data.get("html_url"), host):
+    if page_ok(data.get("html_url")):
         info["page"] = data["html_url"]
     if data.get("draft") or data.get("prerelease") or parse_version(tag) is None:
         info.update(state="latest", why="the newest release is not a version tag")
@@ -279,7 +279,7 @@ def plan(info):
     names = " and ".join(h["assets"])
     how = {
         "Revit": "runs its install.ps1 for your user (no admin; AI app settings are kept)",
-        "Tekla": "runs its install.ps1 for your user (no admin; it stops the Tekla agents, AI app settings are kept)",
+        "Tekla": "stops the Tekla agents and copies the bridge and the new agents to %APPDATA%\\T3LabTekla",
         "AutoCAD": "copies the add-in to %APPDATA%\\Autodesk\\ApplicationPlugins and the bridge to %APPDATA%\\T3LabCAD",
         "SketchUp": "copies the bridge to %APPDATA%\\T3LabSketchUp and the extension to SketchUp's Plugins folder",
         "Archicad": "copies the bridge to %APPDATA%\\T3LabArchicad",
@@ -447,6 +447,30 @@ def sketchup_plugins(appdata=None):
     return sorted((p for p in found if os.path.isfile(os.path.join(p, "t3lab_sketchup_mcp.rb"))), reverse=True)
 
 
+def console_python():
+    """This Python as python.exe (pythonw.exe has no stdout for the AI apps to read)."""
+    exe = sys.executable or "python"
+    return exe[:-11] + "python.exe" if exe.lower().endswith("pythonw.exe") else exe
+
+
+def remember_python(folder):
+    """SketchUp: python.txt names the Python its menu runs MCP Connection with; a recorded one that still exists stays."""
+    path = os.path.join(folder, "python.txt")
+    try:
+        with open(path, encoding="utf-8-sig") as f:
+            if os.path.isfile(f.read().strip()):
+                return
+    except OSError:
+        pass
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(console_python() + "\n")
+
+
+def stop_tekla_agents(run):
+    if os.name == "nt":
+        run(["taskkill.exe", "/F", "/IM", "T3LabTekla.exe"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 def powershell(script, args):
     return ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script] + list(args)
 
@@ -466,25 +490,32 @@ def install(host, info, work=None, appdata=None, plugins=None, opener=None, run=
         say("Download {} ({}) ...".format(name, info["tag"]))
         files[name] = download(a["url"], os.path.join(work, name), a.get("sha256"), opener)
         say("  OK, SHA-256 " + ("checked" if a.get("sha256") else "not listed by GitHub"))
+    return apply(host, info, files[HOSTS[host]["assets"][0]], work, appdata, [plugins] if plugins else None, run, say)
+
+
+def apply(host, info, package, work, appdata=None, plugins=None, run=None, say=print):
+    """Install a downloaded release zip for this user. plugins: SketchUp's Plugins folders (default: where the extension is).
+    Returns {ok, restart, in_use, steps}; raises UpdateError. The common installer does a first install with it."""
+    appdata = appdata or APPDATA
+    run = run or subprocess.call
     folder = HOSTS[host]["folder"]
     result = dict(ok=True, restart=RESTART[host], in_use=[], steps=[])
     if host == "Revit":
-        unpacked = safe_extract(files["T3LabRevitMCP.zip"], os.path.join(work, "unpacked"))
+        unpacked = safe_extract(package, os.path.join(work, "unpacked"))
         script = os.path.join(unpacked, "T3LabRevitMCP", "install.ps1")
         if not os.path.isfile(script):
             raise UpdateError("T3LabRevitMCP.zip has no T3LabRevitMCP/install.ps1")
         say("Run install.ps1 -Source T3LabRevitMCP.zip -Yes -NoClients ...")
-        code = run(powershell(script, ["-Source", files["T3LabRevitMCP.zip"], "-Yes", "-NoClients"]))
-        result.update(ok=code == 0, steps=["install.ps1 exit code {}".format(code)])
-    elif host == "Tekla":
-        say("Run install.ps1 -Source T3LabTekla.zip -NoRegister ...")
-        code = run(powershell(files["install.ps1"], ["-Source", files["T3LabTekla.zip"], "-NoRegister"]))
+        code = run(powershell(script, ["-Source", package, "-Yes", "-NoClients", "-Python", console_python()]))
         result.update(ok=code == 0, steps=["install.ps1 exit code {}".format(code)])
     else:
-        unpacked = safe_extract(files[HOSTS[host]["assets"][0]], os.path.join(work, "unpacked"))
+        unpacked = safe_extract(package, os.path.join(work, "unpacked"))
         src = os.path.join(unpacked, folder)
         if not os.path.isdir(src):
             raise UpdateError("{} has no {}/ folder".format(HOSTS[host]["assets"][0], folder))
+        if host == "Tekla":                           # its agents run from the folder: they stop, the bridge starts the new ones
+            stop_tekla_agents(run)
+            shutil.rmtree(os.path.join(appdata, folder, "agent"), ignore_errors=True)
         n = copy_tree(src, os.path.join(appdata, folder), result["in_use"])
         result["steps"].append("{} files -> {}".format(n, os.path.join(appdata, folder)))
         if host == "AutoCAD":
@@ -499,13 +530,15 @@ def install(host, info, work=None, appdata=None, plugins=None, opener=None, run=
         if host == "SketchUp":
             rbz = next((p for p in (os.path.join(src, "T3LabSketchUp.rbz"), os.path.join(unpacked, "T3LabSketchUp.rbz"))
                         if os.path.isfile(p)), os.path.join(src, "T3LabSketchUp.rbz"))
-            targets = [plugins] if plugins and os.path.isdir(plugins) else sketchup_plugins(appdata)
+            targets = [p for p in plugins or [] if os.path.isdir(p)] or sketchup_plugins(appdata)
             if targets and os.path.isfile(rbz):
                 for t in targets:
                     safe_extract(rbz, t)
                     result["steps"].append("extension -> " + t)
             else:
-                result["steps"].append("extension not installed: Extension Manager > Install Extension > " + rbz)
+                result["steps"].append("extension not installed: Extension Manager > Install Extension > " +
+                                       os.path.join(appdata, folder, "T3LabSketchUp.rbz"))
+            remember_python(os.path.join(appdata, folder))
         for s in result["steps"]:
             say("  " + s)
         result["ok"] = not result["in_use"] or result["restart"]
@@ -529,8 +562,7 @@ def reload(host, appdata=None, run=None, popen=None):
     if host == "Archicad":
         return True, "Archicad needs no reload: each AI app's bridge talks to Archicad's own API and reads the settings before every call."
     if host == "Tekla":
-        if os.name == "nt":
-            run(["taskkill.exe", "/F", "/IM", "T3LabTekla.exe"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        stop_tekla_agents(run)
         started = 0
         agents = os.path.join(here, "agent")
         for version in sorted(os.listdir(agents)) if os.path.isdir(agents) else []:

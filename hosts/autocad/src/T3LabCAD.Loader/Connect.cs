@@ -82,7 +82,8 @@ namespace T3LabCAD.Loader
         /// <summary>A real python.exe (the client configs keep its path): PATH, per-user / all-users installs, the py launcher, the Store.</summary>
         internal static string FindPython()
         {
-            var candidates = new List<string>();
+            // first the one the common installer set up on a PC without Python
+            var candidates = new List<string> { Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "T3LabMCP", "python", "python.exe") };
             foreach (string dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';'))
             {
                 string d = dir.Trim().Trim('"');

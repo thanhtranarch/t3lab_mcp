@@ -25,35 +25,15 @@ AI app ──stdio MCP──> bridge.py (%APPDATA%\T3LabArchicad) ──HTTP 127
 | Units | mm (Archicad's API uses metres: the bridge converts); elements by GUID |
 | Tools | 27, all in the bridge |
 
-Part of the T3Lab MCP family. All five share one bridge design, MCP Connection, the T3Lab Agent Bar and version 1.2.4:
+Part of the T3Lab MCP family. All five share one bridge design, MCP Connection, the T3Lab Agent Bar and version 1.3.0:
 
-| App | Repository | How it reaches the app |
+| App | Folder | How it reaches the app |
 |---|---|---|
-| `get_status` | đọc | Archicad version, the open project, whether Tapir is installed, the selection count. Start here. |
-| `query_elements` | đọc | Elements of the project by type (Wall, Slab, Zone, Door...; omit for all) with optional property values. detail=count first on big projects. |
-| `get_selection` | đọc | The elements the user has selected (GUIDs and types). [Tapir] |
-| `list_properties` | đọc | Property names (built-in and user-defined) for get / set_property_values. |
-| `get_property_values` | đọc | Property values of elements (GUIDs) by property name. |
-| `set_property_values` | ghi | Write property values: rows of {guid, property, value}. Values are text, numbers or true/false as the property expects. |
-| `get_bounding_boxes` | đọc | 3D bounding boxes of elements in mm (min / max x, y, z). |
-| `get_classifications` | đọc | Classification systems of the project, and the classification of elements (GUIDs). |
-| `navigator_tree` | đọc | The Navigator: project map (stories, sections...), view map, layout book or publisher sets. |
-| `list_stories` | đọc | Stories: index, name, level in mm. [Tapir] |
-| `list_hotlinks` | đọc | Hotlinked modules and the files they come from (files Archicad reads in the background). [Tapir] |
-| `select_elements` | đọc | Add elements to or remove them from the user's selection. [Tapir] |
-| `highlight_elements` | đọc | Show elements in a colour on screen (no model change); empty list clears. [Tapir] |
-| `move_elements` | ghi | Move (or copy) elements by a vector in mm. [Tapir] |
-| `delete_elements` | ghi | Delete elements (GUIDs). One undo step in Archicad. [Tapir] |
-| `create_columns` | ghi | Columns at points [x, y, z] mm, with the default column settings. [Tapir] |
-| `create_slabs` | ghi | Slabs from polygons [[x, y], ...] mm at level mm, with the default slab settings. [Tapir] |
-| `publish_set` | ghi | Run a publisher set (PDF, DWG, IFC... as it is set up in Archicad). Writes files. [Tapir] |
-| `set_classifications` | ghi | Classify elements (writes or overwrites): rows of {guid, system (name, from get_classifications), item (the item id like Wall or a 2.1.3 code, or its name)}. |
-| `list_layers` | đọc | Layers: name, hidden, locked, wireframe, intersection group, attribute index. |
-| `get_element_details` | đọc | Details of elements: type, story (floor index), layer, draw order and the type's own data (wall begin / end, height...; metres become mm). [Tapir] |
-| `set_element_details` | ghi | Change elements' story (floor_index), layer (layer: name from list_layers) or draw order (draw_index 1-8): rows of {guid, floor_index?, layer?, draw_index?}. Overwrites what is given, keeps the rest. [Tapir] |
-| `archicad_command` | ghi | Run any Archicad JSON API command (API.*) or Tapir command (tapir=true) with its parameters. Prefer the dedicated tools. |
-| `t3lab_narrate` | đọc | Tell the user what you are doing: goal + tasks first, then step=N, done=true at the end. Shown on the T3Lab Agent Bar; changes nothing. |
-| `agent_cursors` | ghi | The T3Lab Agent Bar for Archicad: status, on (open the bar), pause (refuse AI changes). Only the user resumes. |
+| Revit 2022–2027 | [`hosts/revit`](../revit/README.md) | add-in |
+| AutoCAD and Civil 3D 2022–2027 | [`hosts/autocad`](../autocad/README.md) | add-in |
+| SketchUp 2021–2026 | [`hosts/sketchup`](../sketchup/README.md) | Ruby extension |
+| Archicad 25+ | [`hosts/archicad`](../archicad/README.md) | Archicad's JSON API + Tapir |
+| Tekla Structures 2023–2026 | [`hosts/tekla`](../tekla/README.md) | agent process (Tekla Open API) |
 
 | `list_archicad_instances` | đọc | Các Archicad đang chạy (port, version, Tapir). |
 | `switch_archicad_instance` | ghi | Chuyển các call sau sang Archicad khác. |
@@ -67,23 +47,26 @@ Với **Tapir 2.2.0 trở lên**, bảy tool ghi (`set_property_values`, `set_cl
 khi có. Tapir cũ hơn: không quảng bá, và `dry_run` / `preview_token` bị từ chối (`dry_run_unsupported`) trước khi gửi gì
 tới Archicad. Chi tiết: `docs/review-before-apply.md`.
 
-## Cài đặt
+## Install
+
+Windows key → type `PowerShell` → Enter → paste this line → Enter:
 
 ```powershell
-git clone https://github.com/thanhtranarch/t3lab_mcp-archicad
-powershell -ExecutionPolicy Bypass -File t3lab_mcp-archicad\scripts\install.ps1
+irm https://github.com/thanhtranarch/t3lab_mcp/releases/latest/download/install.ps1 | iex
 ```
 
-The script copies the bridge into `%APPDATA%\T3LabArchicad\` and registers `t3lab-archicad-mcp` with the AI apps it finds.
-Nothing goes into Archicad. Install **Tapir** from its release page (recommended) for the tools marked [Tapir].
+It installs every T3Lab MCP this PC has the app for and adds them to every AI app it finds. No T3Lab Harness, no admin rights, nothing to
+install first (without Python 3.8+ it downloads the embeddable Python). Only Archicad: see [the main README](../../README.md#install).
 
-Options: `-Clients claude-desktop,cursor` (some apps only) · `-NoRegister` · `-Python <path>`.
+- The bridge goes into `%APPDATA%\T3LabArchicad\`. Nothing goes into Archicad.
+- Install **Tapir** from its release page (recommended) for the tools marked [Tapir].
 
-Check: `python -I "%APPDATA%\T3LabArchicad\bridge.py" status` (exit 0 = Archicad answers).
+Check: `& "$env:LOCALAPPDATA\T3LabMCP\t3lab-mcp.cmd" doctor`, or `python -I "%APPDATA%\T3LabArchicad\bridge.py" status` (exit 0 = Archicad answers).
+T3Lab Harness and T3Lab MCP Control (in Revit) can install it too.
 
 ## Connect AI apps
 
-The installer adds the server `t3lab-archicad-mcp` to every AI app it finds on this PC: Claude Desktop, Claude Code, Codex (ChatGPT), Cursor, VS Code (Copilot), Gemini CLI, Windsurf and Antigravity. It backs up each config file first and leaves other servers alone. Restart each AI app afterwards (Claude Desktop: tray icon › **Quit**, then open it again).
+The installer adds the server `t3lab-archicad-mcp` to every AI app it finds on this PC: Claude Desktop, Claude Code, Codex (ChatGPT), Cursor, VS Code (Copilot), GitHub Copilot CLI, Gemini CLI, Antigravity, Windsurf, Cline, OpenCode, Kiro, Amazon Q and LM Studio. It backs up each config file first and leaves other servers alone. Restart each AI app afterwards (Claude Desktop: tray icon › **Quit**, then open it again).
 
 To connect again, check or remove later:
 
@@ -299,6 +282,7 @@ parameters follow the Tapir documentation and can differ between Tapir versions:
 | 1.2.2 | The full "Agent Cursors" heading is back beside the T3Lab wordmark in the Agent Bar (Archicad, Tekla) and the SketchUp bar (the AutoCAD palette keeps it in the caption only); the Revit Agent Cursors card has a 1 px edge and a soft shadow again. |
 | 1.2.3 | Rounded buttons are drawn smooth (no jagged corners) in MCP Connection and the Agent Bar; new ribbon / toolbar icons in ink + T3Lab orange (Agent Cursors, MCP Connection, Update), light and night sets. |
 | 1.2.4 | **Update** works without closing the app: press Update, then reopen the app (AutoCAD: the loader is named after its build, so the new one is copied next to the locked one; Revit: the locked loader is renamed aside). Update remembers the installed build, so a release rebuilt under the same version is offered again. Agent Bar buttons and heading show their icons. |
+| 1.3.0 | One repository for all five MCPs, [t3lab_mcp](https://github.com/thanhtranarch/t3lab_mcp); **Update** reads its releases. One installer for every app, without T3Lab Harness, Revit or an SDK: one PowerShell line, then `status`, `doctor`, `connect`, `update`, `remove`. Connect also knows Cline, OpenCode, Kiro, Amazon Q and LM Studio (14 AI apps). |
 | 1.1.0 | Default tier `trusted`: `archicad_command` now needs tier `experimental` (a tier already saved in MCP Connection is kept). Review before apply through Tapir ExecuteCommands (`dry_run` / `preview_token`). Release workflow: a push to `main` no longer replaces the files of a version that is already published (run the workflow by hand for that). |
 | 1.0.0 | First release, version 1.0.0 for every T3Lab MCP (Revit, CAD, SketchUp, Archicad, Tekla): 27 tools on the JSON API + Tapir, one shared Archicad slot (`archicad_busy`), Pause on the T3Lab Agent Bar, MCP Settings. |
 

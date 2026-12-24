@@ -127,7 +127,7 @@ namespace T3LabRevit.Loader
                     Say("Updating to " + latest, "The update runs in its own window and says Done when it has finished. " +
                         "Then restart Revit: Revit keeps the add-in it loaded until it closes.");
                 }
-                else if (T3Update.PageOk(page, "t3lab_mcp-revit")) T3Update.OpenPage(page);
+                else if (T3Update.PageOk(page, "t3lab_mcp")) T3Update.OpenPage(page);
             }
             catch (Exception ex) { Say("Not updated", ex.Message); }
         }
@@ -178,7 +178,8 @@ namespace T3LabRevit.Loader
     {
         internal static string Find()
         {
-            var candidates = new List<string> { Path.Combine(Settings.DataDir, "python", "python.exe") };
+            var candidates = new List<string> { Path.Combine(Settings.DataDir, "python", "python.exe"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "T3LabMCP", "python", "python.exe") };   // the common installer's
             foreach (string dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';'))
             {
                 string d = dir.Trim().Trim('"');

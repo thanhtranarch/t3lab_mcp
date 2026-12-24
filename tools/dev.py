@@ -6,6 +6,7 @@
         --no-dotnet     without the C# tests
         --python-only   only the Python tests that also run on Windows (bridge, registration, settings, update)
     python tools/dev.py package [host ...]     stage, then the release files into dist/ (build first)
+    python tools/dev.py installer              dist/t3lab-mcp.pyz + install.ps1 for the zips in dist/ (package all five first)
     python tools/dev.py version                every place that names the version agrees with VERSION
     python tools/dev.py version X.Y.Z          write a new version everywhere
 
@@ -13,12 +14,14 @@ host: revit autocad sketchup archicad tekla (default: all). Edit files in shared
 A file in hosts/<host>/ wins over the same path in shared/. Standard library only, Python 3.8+.
 """
 import glob
+import hashlib
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BUILD = os.path.join(ROOT, "build")
@@ -28,7 +31,8 @@ PY = [sys.executable, "-I"]
 DOTNET_TESTS = [["dotnet", "run", "--project", "tests/conductor_test", "-nologo"],
                 ["dotnet", "run", "--project", "tests/preview_test", "-nologo"]]
 # the same Python tests in every host, also run on Windows
-COMMON = ["tests/smoke_bridge.py", "tests/test_register.py", "tests/test_settings.py", "tests/test_update.py"]
+COMMON = ["tests/smoke_bridge.py", "tests/test_register.py", "tests/test_settings.py", "tests/test_update.py",
+          "tests/test_clients.py"]
 ALSO = ["tests/test_cursor_layout.py", "tests/test_host_descriptor.py"]
 
 
@@ -147,6 +151,23 @@ def package(host):
     return []
 
 
+def installer():
+    """The common installer: installer/ + the shared updater + the version and the SHA-256 of this release's zips."""
+    zips = ("T3LabRevitMCP.zip", "T3LabCAD.zip", "T3LabSketchUp.zip", "T3LabArchicad.zip", "T3LabTekla.zip")
+    missing = [z for z in zips if not os.path.isfile(os.path.join(DIST, z))]
+    if missing:
+        return ["installer: package first, dist/ has no " + ", ".join(missing)]
+    release = {"version": read(os.path.join(ROOT, "VERSION")).decode("utf-8").strip(),
+               "assets": {z: hashlib.sha256(read(os.path.join(DIST, z))).hexdigest() for z in zips}}
+    with zipfile.ZipFile(os.path.join(DIST, "t3lab-mcp.pyz"), "w", zipfile.ZIP_DEFLATED) as z:
+        z.write(os.path.join(ROOT, "installer", "__main__.py"), "__main__.py")
+        z.write(os.path.join(ROOT, "shared", "bridge", "t3lab_update.py"), "t3lab_update.py")
+        z.writestr("release.json", json.dumps(release, indent=2))
+    shutil.copyfile(os.path.join(ROOT, "installer", "install.ps1"), os.path.join(DIST, "install.ps1"))
+    print("dist/t3lab-mcp.pyz, dist/install.ps1 ({})".format(release["version"]))
+    return []
+
+
 # --------------------------------------------------------------------------- version
 
 def version(new=None):
@@ -179,6 +200,8 @@ def main(argv):
     command = args[0] if args else ""
     if command == "version":
         failed = version(args[1] if len(args) > 1 else None)
+    elif command == "installer":
+        failed = installer()
     elif command in ("stage", "build", "test", "package"):
         hosts = args[1:] or list(HOSTS)
         unknown = [h for h in hosts if h not in HOSTS]

@@ -8,7 +8,7 @@
 | Agent Cursors | `agent_cursors.rb`, `agent_bar.rb`, `ui/agent_bar.html`, `t3style.rb` | Words / colours = `T3Style.cs`. RECENT keeps FEED_SIZE (30), FILES FILES_MAX (30); both scroll. |
 | Review before apply | `preview.rb`, `wire_auth.rb`, `docs/review-before-apply.md` | `dry_run` → `preview_token` on tools added with `preview: true` (write, one operation, no file, no own `start_operation`). Wire protocol 1: `auth` token in `%APPDATA%\T3LabSketchUp\auth_token`. `ruby tests/test_preview.rb`. |
 | Bridge | `bridge/t3lab_sketchup_bridge.py` | Standard library only, Python 3.8+, runs with `-I`. Shared skeleton with the CAD / Revit bridges. |
-| Agent Bar | `bridge/t3lab_agent_bar.py`, `bridge/t3lab_mcp_settings.py` + `tests/test_settings.py` | Same file in all five T3Lab MCP repos; reads every `%APPDATA%\T3Lab*\activity.jsonl`. |
+| Agent Bar | `bridge/t3lab_agent_bar.py`, `bridge/t3lab_mcp_settings.py` + `tests/test_settings.py` | One file in `shared/`; reads every `%APPDATA%\T3Lab*\activity.jsonl`. |
 
 Rules:
 - After adding or changing a tool: `ruby scripts/gen_tools_snapshot.rb`.
@@ -19,5 +19,5 @@ Rules:
   to a SketchUp whose live health does not list `dry_run`).
 - `bridge/t3lab-host.json` is the host descriptor T3Lab Harness reads (ports, health app, data folder, server name, `--agent` / `--lane` variables, execute tools). It ships in the release zip and next to `bridge.py`. Change it with the bridge constants it mirrors: `python -I tests/test_host_descriptor.py` (CI) checks they match. `tests/test_host_descriptor.py` is the same file in all five repos.
 - Shared across the T3Lab MCPs (change together): `T3Style` words / colours, the activity block in the bridge,
-  `bridge/t3lab_agent_bar.py`, `bridge/t3lab_mcp_settings.py` + `tests/test_settings.py`, `docs/agent-cursors-ui.md`, the cursor-on-model numbers and `T3Style.layout` (= `CursorLayout.cs`, `cursor_layout()`; `tests/cursor_layout_cases.json`, `tests/test_cursor_layout.rb` / `.py`, docs §8), the version (1.2.4 for every T3Lab MCP).
+  `bridge/t3lab_agent_bar.py`, `bridge/t3lab_mcp_settings.py` + `tests/test_settings.py`, `docs/agent-cursors-ui.md`, the cursor-on-model numbers and `T3Style.layout` (= `CursorLayout.cs`, `cursor_layout()`; `tests/cursor_layout_cases.json`, `tests/test_cursor_layout.rb` / `.py`, docs §8), the version (1.3.0 for every T3Lab MCP).
 - Nothing here is verified inside SketchUp by CI. Say "NEEDS VERIFICATION in SketchUp" for behaviour you could not run.
