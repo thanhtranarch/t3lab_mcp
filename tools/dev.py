@@ -85,9 +85,7 @@ def read(path):
 def stage(host):
     """build/<host>/: changed files only, so a C# build stays incremental; a file gone from the sources goes here too."""
     want = files(os.path.join(ROOT, "shared"))
-    want.setdefault("LICENSE", os.path.join(ROOT, "LICENSE"))
     want.update(files(os.path.join(ROOT, "hosts", host)))
-    want = {rel: src for rel, src in want.items() if os.path.isfile(src)}
     dest = os.path.join(BUILD, host)
     manifest = os.path.join(dest, MANIFEST)
     before = json.loads(read(manifest).decode("utf-8")) if os.path.isfile(manifest) else []

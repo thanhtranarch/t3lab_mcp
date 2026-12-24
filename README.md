@@ -38,4 +38,4 @@ Edit `shared/` and `hosts/`, never `build/`. Paths and commands in an app's own 
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+`hosts/revit` is under the [MIT License](hosts/revit/LICENSE). Everything else is © T3Lab, as in the repositories it came from.
