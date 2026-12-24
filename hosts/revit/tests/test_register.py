@@ -79,10 +79,9 @@ def shared_tests():
     import re
     import shutil
     import stat
-    source = open(SCRIPT, encoding="utf-8").read()
-    name = re.search(r'^NAME = "([^"]+)"', source, re.M).group(1)
-    folder = re.search(r'"(t3lab[a-z]+)"', source.split("OURS = ", 1)[1]).group(1)
-    folder = {"t3labcad": "T3LabCAD"}.get(folder, "T3Lab" + folder[5:].capitalize()).replace("Sketchup", "SketchUp")
+    with open(os.path.join(ROOT, "bridge", "t3lab-host.json"), encoding="utf-8") as f:
+        host = json.load(f)
+    name, folder = host["mcp"]["serverName"], host["dataDir"]
     bridge = "C:/Users/u/AppData/Roaming/{}/bridge.py".format(folder)
     py = sys.executable                                           # a Python that exists: never "gone"
 

@@ -1,0 +1,66 @@
+name: CI
+
+# Every T3Lab MCP: build, test and package on Linux, the Python parts on Windows on ARM, the installers on Windows.
+# Same commands on your own PC: python tools/dev.py build | test | package [host].
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  host:
+    name: ${{ matrix.host }}
+    strategy:
+      fail-fast: false
+      matrix:
+        host: [revit, autocad, sketchup, archicad, tekla]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-dotnet@v4
+        if: contains(fromJSON('["revit", "autocad", "tekla"]'), matrix.host)
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - uses: ruby/setup-ruby@v1
+        if: matrix.host == 'sketchup'
+        with:
+          ruby-version: "3.2"
+      - name: One version everywhere
+        run: python tools/dev.py version
+      - name: Build
+        run: python tools/dev.py build ${{ matrix.host }}
+      - name: Test
+        run: python tools/dev.py test ${{ matrix.host }}
+      - name: Package
+        run: python tools/dev.py package ${{ matrix.host }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.host }}
+          path: dist/
+
+  windows-on-arm:
+    # The bridge, MCP Connection, the Agent Bar and the client registration on a native ARM64 Python. The add-ins and
+    # agents stay x64 like the apps themselves (Windows runs both under emulation); no host app here to load them.
+    runs-on: windows-11-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: arm64
+      - name: Python is ARM64
+        run: python -c "import platform, sys; print(sys.version, platform.machine()); sys.exit(platform.machine().upper() != 'ARM64')"
+      - run: python tools/dev.py test --python-only
