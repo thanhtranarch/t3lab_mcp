@@ -26,15 +26,15 @@ AI app ──stdio MCP──> bridge.py (%APPDATA%\T3LabCAD) ──TCP 127.0.0.1
 | Units | drawing units; entities by handle |
 | Tools | 70 (68 in AutoCAD, 2 in the bridge) |
 
-Part of the T3Lab MCP family. All five share one bridge design, MCP Connection, the T3Lab Agent Bar and version 1.2.4:
+Part of the T3Lab MCP family. All five share one bridge design, MCP Connection, the T3Lab Agent Bar and version 1.3.0:
 
-| App | Repository | How it reaches the app |
+| App | Folder | How it reaches the app |
 |---|---|---|
-| Revit 2022–2027 | [t3lab_mcp-revit](https://github.com/thanhtranarch/t3lab_mcp-revit) | add-in |
-| AutoCAD and Civil 3D 2022–2027 | **this repository** | add-in |
-| SketchUp 2021–2026 | [t3lab_mcp-sketchup](https://github.com/thanhtranarch/t3lab_mcp-sketchup) | Ruby extension |
-| Archicad 25+ | [t3lab_mcp-archicad](https://github.com/thanhtranarch/t3lab_mcp-archicad) | Archicad's JSON API + Tapir |
-| Tekla Structures 2023–2026 | [t3lab_mcp-tekla](https://github.com/thanhtranarch/t3lab_mcp-tekla) | agent process (Tekla Open API) |
+| Revit 2022–2027 | [`hosts/revit`](../revit/README.md) | add-in |
+| AutoCAD and Civil 3D 2022–2027 | [`hosts/autocad`](../autocad/README.md) | add-in |
+| SketchUp 2021–2026 | [`hosts/sketchup`](../sketchup/README.md) | Ruby extension |
+| Archicad 25+ | [`hosts/archicad`](../archicad/README.md) | Archicad's JSON API + Tapir |
+| Tekla Structures 2023–2026 | [`hosts/tekla`](../tekla/README.md) | agent process (Tekla Open API) |
 
 ## What AI apps can do
 
@@ -54,39 +54,37 @@ Part of the T3Lab MCP family. All five share one bridge design, MCP Connection, 
 
 ## Install
 
-**Easiest:** in Revit, **T3Lab › MCP Control › Connect** › choose AutoCAD (or Civil 3D) › **Connect**. MCP Control downloads
-`T3LabCAD.zip` from the latest GitHub release, installs the bundle and the bridge, and connects the AI apps. Restart AutoCAD
-after the first install.
-
-**From source** (needs the .NET 10 SDK, which builds all three series, and Python 3):
+Windows key → type `PowerShell` → Enter → paste this line → Enter:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts/install.ps1
+irm https://github.com/thanhtranarch/t3lab_mcp/releases/latest/download/install.ps1 | iex
 ```
 
-The script:
+It installs every T3Lab MCP this PC has the app for and adds them to every AI app it finds. No T3Lab Harness, no admin rights, nothing to
+install first (without Python 3.8+ it downloads the embeddable Python). Only AutoCAD: see [the main README](../../README.md#install).
 
-1. Builds both projects for R24, R25 and R26 (`-Series R26` builds one series only).
-2. Copies the bundle to `%APPDATA%\Autodesk\ApplicationPlugins\T3LabCAD.bundle` (a trusted location AutoCAD loads at start).
-3. Copies the bridge to `%APPDATA%\T3LabCAD\bridge.py`.
-4. Adds `t3lab-cad-mcp` to `claude_desktop_config.json` (backed up first) with `register_mcp.py`. `-ClaudeCode` also registers
-   it with Claude Code. Other AI apps: **MCP Connection › Connect all** in AutoCAD.
-
-Then **restart Claude Desktop**. In AutoCAD type `T3MCPSTATUS` (or open **MCP Connection › Details**) to check; the same lines as the status of T3Lab Revit MCP:
+- The add-in goes to `%APPDATA%\Autodesk\ApplicationPlugins\T3LabCAD.bundle` (a trusted location AutoCAD loads at start), the bridge to
+  `%APPDATA%\T3LabCAD\bridge.py`. No .NET SDK and no Revit needed.
+- **Restart AutoCAD** after the first install, then type `T3MCPSTATUS` (or open **MCP Connection › Details**). The same lines as the status of T3Lab
+  Revit MCP:
 
 ```
-T3Lab CAD MCP v1.2.4: listening on 127.0.0.1:48900
+T3Lab CAD MCP v1.3.0: listening on 127.0.0.1:48900
 68 tools · 0 calls · last: none
 Queue: free
 Agent Cursors: off
 Log: %APPDATA%\T3LabCAD\logs\t3labcad.log
 ```
 
-If AutoCAD was open during the first install: restart it, or `NETLOAD` `T3LabCAD.Loader.dll` from the bundle folder.
+**From source** (developers; needs the .NET 10 SDK): `python tools/dev.py stage autocad` in the repository, then in `build/autocad`
+`powershell -ExecutionPolicy Bypass -File scripts/install.ps1` (`-Series R26` builds one series only).
+
+Check: `& "$env:LOCALAPPDATA\T3LabMCP\t3lab-mcp.cmd" doctor`, or `python -I "%APPDATA%\T3LabCAD\bridge.py" status` (exit 0 = AutoCAD answers).
+T3Lab Harness and T3Lab MCP Control (in Revit) can install it too.
 
 ## Connect AI apps
 
-The installer adds the server `t3lab-cad-mcp` to every AI app it finds on this PC: Claude Desktop, Claude Code, Codex (ChatGPT), Cursor, VS Code (Copilot), Gemini CLI, Windsurf and Antigravity. It backs up each config file first and leaves other servers alone. Restart each AI app afterwards (Claude Desktop: tray icon › **Quit**, then open it again).
+The installer adds the server `t3lab-cad-mcp` to every AI app it finds on this PC: Claude Desktop, Claude Code, Codex (ChatGPT), Cursor, VS Code (Copilot), GitHub Copilot CLI, Gemini CLI, Antigravity, Windsurf, Cline, OpenCode, Kiro, Amazon Q and LM Studio. It backs up each config file first and leaves other servers alone. Restart each AI app afterwards (Claude Desktop: tray icon › **Quit**, then open it again).
 
 To connect again, check or remove later:
 
@@ -111,7 +109,7 @@ Any other MCP client: add this entry to its MCP config (**MCP Connection › Con
 
 The add-in makes no tab of its own: its three buttons sit in the **T3Lab MCP** panel of AutoCAD's own **Add-ins** tab, in this
 order. Same buttons, order, icons (ink + T3Lab orange, light / dark with `COLORTHEME`) and words as
-[T3Lab Revit MCP](https://github.com/thanhtranarch/t3lab_mcp-revit) on Revit's Add-Ins tab. The MCP server starts with AutoCAD.
+[T3Lab Revit MCP](../revit/README.md) on Revit's Add-Ins tab. The MCP server starts with AutoCAD.
 
 | Button | Command | What it does |
 |---|---|---|
@@ -506,6 +504,7 @@ Planned (not done yet), in order:
 | 1.2.2 | The full "Agent Cursors" heading is back beside the T3Lab wordmark in the Agent Bar (Archicad, Tekla) and the SketchUp bar (the AutoCAD palette keeps it in the caption only); the Revit Agent Cursors card has a 1 px edge and a soft shadow again. |
 | 1.2.3 | Rounded buttons are drawn smooth (no jagged corners) in MCP Connection and the Agent Bar; new ribbon / toolbar icons in ink + T3Lab orange (Agent Cursors, MCP Connection, Update), light and night sets. |
 | 1.2.4 | **Update** works without closing the app: press Update, then reopen the app (AutoCAD: the loader is named after its build, so the new one is copied next to the locked one; Revit: the locked loader is renamed aside). Update remembers the installed build, so a release rebuilt under the same version is offered again. Agent Bar buttons and heading show their icons. |
+| 1.3.0 | One repository for all five MCPs, [t3lab_mcp](https://github.com/thanhtranarch/t3lab_mcp); **Update** reads its releases. One installer for every app, without T3Lab Harness, Revit or an SDK: one PowerShell line, then `status`, `doctor`, `connect`, `update`, `remove`. Connect also knows Cline, OpenCode, Kiro, Amazon Q and LM Studio (14 AI apps). |
 | 1.1.0 | Default tier `trusted`: `run_command` now needs tier `experimental` (a tier already saved in MCP Connection is kept). Wire protocol 1 (auth token) and review before apply (`dry_run` / `preview_token`). Release workflow: a push to `main` no longer replaces the files of a version that is already published (run the workflow by hand for that). |
 | 1.0.0 | First release, version 1.0.0 for every T3Lab MCP (Revit, CAD, SketchUp, Archicad, Tekla); earlier history folded in. AutoCAD / Civil 3D 2022–2027 add-in (**T3Lab MCP** panel on the Add-ins tab), server `t3lab-cad-mcp`, several drawings at once (also opened in the background), fair queue (`autocad_busy`), Agent Cursors (RECENT 30 steps + FILES, scrolling), stdio bridge + CLI, `activity.jsonl` + T3Lab Agent Bar, MCP Settings. |
 

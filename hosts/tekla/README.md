@@ -21,15 +21,15 @@ AI app ──stdio MCP──> bridge.py (%APPDATA%\T3LabTekla) ──TCP 127.0.0
 | Units | mm, degrees; objects by Tekla id |
 | Tools | 27 (23 in the Tekla agent, 4 in the bridge) |
 
-Part of the T3Lab MCP family. All five share one bridge design, MCP Connection, the T3Lab Agent Bar and version 1.2.4:
+Part of the T3Lab MCP family. All five share one bridge design, MCP Connection, the T3Lab Agent Bar and version 1.3.0:
 
-| App | Repository | How it reaches the app |
+| App | Folder | How it reaches the app |
 |---|---|---|
-| Revit 2022–2027 | [t3lab_mcp-revit](https://github.com/thanhtranarch/t3lab_mcp-revit) | add-in |
-| AutoCAD and Civil 3D 2022–2027 | [t3lab_mcp-cad](https://github.com/thanhtranarch/t3lab_mcp-cad) | add-in |
-| SketchUp 2021–2026 | [t3lab_mcp-sketchup](https://github.com/thanhtranarch/t3lab_mcp-sketchup) | Ruby extension |
-| Archicad 25+ | [t3lab_mcp-archicad](https://github.com/thanhtranarch/t3lab_mcp-archicad) | Archicad's JSON API + Tapir |
-| Tekla Structures 2023–2026 | **this repository** | agent process (Tekla Open API) |
+| Revit 2022–2027 | [`hosts/revit`](../revit/README.md) | add-in |
+| AutoCAD and Civil 3D 2022–2027 | [`hosts/autocad`](../autocad/README.md) | add-in |
+| SketchUp 2021–2026 | [`hosts/sketchup`](../sketchup/README.md) | Ruby extension |
+| Archicad 25+ | [`hosts/archicad`](../archicad/README.md) | Archicad's JSON API + Tapir |
+| Tekla Structures 2023–2026 | [`hosts/tekla`](../tekla/README.md) | agent process (Tekla Open API) |
 
 ## What AI apps can do
 
@@ -49,24 +49,25 @@ Details: [docs/review-before-apply.md](docs/review-before-apply.md).
 
 ## Install
 
-**Easiest:** **T3Lab MCP Control › Connect › Tekla Structures** (T3Lab or T3Lab Lite in Revit), or T3Lab Harness.
-
-**With PowerShell** (downloads the latest release, copies it into `%APPDATA%\T3LabTekla`, registers `t3lab-tekla-mcp` with the AI apps):
+Windows key → type `PowerShell` → Enter → paste this line → Enter:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\install.ps1
+irm https://github.com/thanhtranarch/t3lab_mcp/releases/latest/download/install.ps1 | iex
 ```
 
-Options: `-Source dist\T3LabTekla.zip` (offline) · `-Clients claude-desktop,cursor` (some apps only) · `-NoRegister` · `-Python <path>`.
+It installs every T3Lab MCP this PC has the app for and adds them to every AI app it finds. No T3Lab Harness, no admin rights, nothing to
+install first (without Python 3.8+ it downloads the embeddable Python). Only Tekla Structures: see [the main README](../../README.md#install).
 
-Nothing goes into Tekla's own folders and Tekla needs no restart. Open a model in Tekla Structures; when an AI app calls its
-first tool, the bridge starts the agent of that version (`%APPDATA%\T3LabTekla\agent\<2023|2024|2025|2026>\T3LabTekla.exe`).
+- The bridge and the agents go into `%APPDATA%\T3LabTekla`. Nothing goes into Tekla's own folders and Tekla needs no restart.
+- Open a model in Tekla Structures; when an AI app calls its first tool, the bridge starts the agent of that version
+  (`%APPDATA%\T3LabTekla\agent\<2023|2024|2025|2026>\T3LabTekla.exe`).
 
-Check: `python -I "%APPDATA%\T3LabTekla\bridge.py" status` (exit 0 = Tekla answers).
+Check: `& "$env:LOCALAPPDATA\T3LabMCP\t3lab-mcp.cmd" doctor`, or `python -I "%APPDATA%\T3LabTekla\bridge.py" status` (exit 0 = Tekla Structures answers).
+T3Lab Harness and T3Lab MCP Control (in Revit) can install it too.
 
 ## Connect AI apps
 
-The installer adds the server `t3lab-tekla-mcp` to every AI app it finds on this PC: Claude Desktop, Claude Code, Codex (ChatGPT), Cursor, VS Code (Copilot), Gemini CLI, Windsurf and Antigravity. It backs up each config file first and leaves other servers alone. Restart each AI app afterwards (Claude Desktop: tray icon › **Quit**, then open it again).
+The installer adds the server `t3lab-tekla-mcp` to every AI app it finds on this PC: Claude Desktop, Claude Code, Codex (ChatGPT), Cursor, VS Code (Copilot), GitHub Copilot CLI, Gemini CLI, Antigravity, Windsurf, Cline, OpenCode, Kiro, Amazon Q and LM Studio. It backs up each config file first and leaves other servers alone. Restart each AI app afterwards (Claude Desktop: tray icon › **Quit**, then open it again).
 
 To connect again, check or remove later:
 
@@ -272,6 +273,7 @@ agent (`tests/mock_tekla.py`), not inside Tekla.
 | 1.2.2 | The full "Agent Cursors" heading is back beside the T3Lab wordmark in the Agent Bar (Archicad, Tekla) and the SketchUp bar (the AutoCAD palette keeps it in the caption only); the Revit Agent Cursors card has a 1 px edge and a soft shadow again. |
 | 1.2.3 | Rounded buttons are drawn smooth (no jagged corners) in MCP Connection and the Agent Bar; new ribbon / toolbar icons in ink + T3Lab orange (Agent Cursors, MCP Connection, Update), light and night sets. |
 | 1.2.4 | **Update** works without closing the app: press Update, then reopen the app (AutoCAD: the loader is named after its build, so the new one is copied next to the locked one; Revit: the locked loader is renamed aside). Update remembers the installed build, so a release rebuilt under the same version is offered again. Agent Bar buttons and heading show their icons. |
+| 1.3.0 | One repository for all five MCPs, [t3lab_mcp](https://github.com/thanhtranarch/t3lab_mcp); **Update** reads its releases. One installer for every app, without T3Lab Harness, Revit or an SDK: one PowerShell line, then `status`, `doctor`, `connect`, `update`, `remove`. Connect also knows Cline, OpenCode, Kiro, Amazon Q and LM Studio (14 AI apps). |
 | 1.1.0 | Default tier `trusted`: `run_macro` now needs tier `experimental` (a tier already saved in MCP Connection is kept). Review before apply (`dry_run` / `preview_token`), wire token, commit on error. Release workflow: a push to `main` no longer replaces the files of a version that is already published (run the workflow by hand for that). |
 | 1.0.0 | First release, version 1.0.0 for every T3Lab MCP (Revit, CAD, SketchUp, Archicad, Tekla): Tekla Open API agent (Tekla Structures 2023–2026) with 23 tools, stdio bridge + CLI, fair queue (`tekla_busy`), Pause on the T3Lab Agent Bar, MCP Settings. |
 

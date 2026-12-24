@@ -5,7 +5,7 @@
    404 (no release yet) -> latest, no network / timeout -> offline, rate limit / bad JSON -> error. The words the add-ins show.
 3. Refusals: an asset that is missing or not on GitHub's hosts, a release page that is not this repo's, a redirect off GitHub,
    a SHA-256 that does not match, a zip entry outside its folder, --install without --expect or for another version.
-4. Install with fake downloads: AutoCAD / Archicad / SketchUp copy the zip's folders, Revit / Tekla run the release's
+4. Install with fake downloads: AutoCAD / Archicad / SketchUp / Tekla copy the zip's folders, Revit runs the release's
    install.ps1 (a fake runner: nothing really runs); --lines is what the Revit / AutoCAD loaders read.
 5. Every bridge has the update command; scripts/package.py makes the assets HOSTS names for its app.
 """
@@ -58,7 +58,7 @@ def github(release=None, error=None):
 
 
 def release(host, tag, digests=None, names=None, url_host="github.com"):
-    repo = u.HOSTS[host]["repo"]
+    repo = u.REPO
     assets = []
     for name in names or u.HOSTS[host]["assets"]:
         a = dict(name=name, size=10, browser_download_url="https://{}/{}/{}/releases/download/{}/{}".format(
@@ -128,7 +128,7 @@ def main():
     fake = release(HOST, "v1.2.0")
     fake["html_url"] = "https://github.com/someone/else/releases/tag/v1.2.0"
     check("a release page of another repo is not opened", u.check(HOST, "1.1.0", opener=github(fake))["page"]
-          == u.releases_page(HOST))
+          == u.releases_page())
     check("url_ok: https on GitHub only", u.url_ok("https://objects.githubusercontent.com/x") and not u.url_ok("http://github.com/x")
           and not u.url_ok("https://github.com.evil.example/x") and not u.url_ok("https://user@github.com/x")
           and not u.url_ok("https://github.com:8443/x"))
@@ -172,7 +172,7 @@ def main():
             files["T3LabSketchUp/T3LabSketchUp.rbz"] = zip_bytes({"t3lab_sketchup_mcp.rb": "# new"})   # package.py's layout
         if host == "Revit":
             files = {"T3LabRevitMCP/install.ps1": "# installer"}
-        blobs = {n: (zip_bytes(files) if n.endswith(".zip") else b"# tekla installer") for n in u.HOSTS[host]["assets"]}
+        blobs = {n: (zip_bytes(files) if n.endswith(".zip") else b"") for n in u.HOSTS[host]["assets"]}
         digests = {n: hashlib.sha256(b).hexdigest() for n, b in blobs.items()}
         info = u.check(host, "1.1.0", opener=github(release(host, "v1.2.0", digests)))
 
@@ -183,12 +183,12 @@ def main():
         os.makedirs(plugins)
         ran = []
         result = u.install(host, info, work=os.path.join(tmp, host, "work"), appdata=appdata, plugins=plugins, opener=opener,
-                           run=lambda cmd: ran.append(cmd) or 0, say=lambda s: None)
-        if host in ("Revit", "Tekla"):
+                           run=lambda cmd, **kw: ran.append(cmd) or 0, say=lambda s: None)
+        if host == "Revit":
             check(host + ": runs the release's install.ps1 for this user", result["ok"] and len(ran) == 1
                   and ran[0][0] == "powershell.exe" and ran[0][5].endswith("install.ps1") and "-Source" in ran[0], ran)
         else:
-            check(host + ": copies the zip's folder into the data folder", result["ok"] and not ran and
+            check(host + ": copies the zip's folder into the data folder", result["ok"] and all(r[0] == "taskkill.exe" for r in ran) and
                   u.installed_version(host, appdata) == "1.2.0", result)
         check(host + ": the installed build is remembered", u.installed_build(host, appdata).get("version") == "1.2.0"
               and u.installed_build(host, appdata).get("assets") == digests, u.installed_build(host, appdata))
@@ -196,6 +196,8 @@ def main():
             check("AutoCAD: the bundle goes to ApplicationPlugins", os.path.isfile(os.path.join(
                 appdata, "Autodesk", "ApplicationPlugins", "T3LabCAD.bundle", "PackageContents.xml")))
         if host == "SketchUp":
+            with open(os.path.join(appdata, "T3LabSketchUp", "python.txt"), encoding="utf-8") as f:
+                check("SketchUp: python.txt names a Python that exists", os.path.isfile(f.read().strip()))
             check("SketchUp: the extension goes into Plugins", os.path.isfile(os.path.join(plugins, "t3lab_sketchup_mcp.rb")))
             # Update from the Agent Bar passes no --plugins: the .rbz goes to the SketchUp versions that have the extension
             app2 = os.path.join(tmp, host, "appdata2")
@@ -206,7 +208,7 @@ def main():
             with open(os.path.join(have, "t3lab_sketchup_mcp.rb"), "w") as f:
                 f.write("# old")
             u.install(host, info, work=os.path.join(tmp, host, "work2"), appdata=app2, opener=opener,
-                      run=lambda cmd: 0, say=lambda s: None)
+                      run=lambda cmd, **kw: 0, say=lambda s: None)
             with open(os.path.join(have, "t3lab_sketchup_mcp.rb")) as f:
                 check("SketchUp without --plugins: the extension is updated where it is installed", f.read() == "# new")
             check("SketchUp without --plugins: a version without it is left alone", not os.listdir(other))
@@ -309,8 +311,7 @@ def main():
     with open(os.path.join(ROOT, "scripts", "package.py"), encoding="utf-8") as f:
         packs = f.read()
     for name in u.HOSTS[HOST]["assets"]:
-        check("the release has " + name, '"{}"'.format(name) in packs if name.endswith(".zip")
-              else os.path.isfile(os.path.join(ROOT, "scripts", name)))
+        check("the release has " + name, '"{}"'.format(name) in packs)
     check("HOST of this bridge is an update host", HOST in u.HOSTS and u.HOSTS[HOST]["folder"] in SOURCE)
 
     print("\n{} failure(s)".format(len(FAILED)))

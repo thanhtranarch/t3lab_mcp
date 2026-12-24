@@ -123,7 +123,7 @@ namespace T3LabCAD.Loader
                     CoreHost.Write("T3Lab CAD MCP: the update to " + latest + " runs in its own window and says Done when it has finished. " +
                                    "Then restart AutoCAD: it keeps the loader it loaded until it closes.");
                 }
-                else if (T3Update.PageOk(page, "t3lab_mcp-cad")) T3Update.OpenPage(page);
+                else if (T3Update.PageOk(page, "t3lab_mcp")) T3Update.OpenPage(page);
                 return;
             }
             string head = info == null ? "Couldn't check for updates (" + why + ")." : T3Update.Get(info, "headline");

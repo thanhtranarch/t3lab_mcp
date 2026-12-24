@@ -59,7 +59,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-BRIDGE_VERSION = "1.2.4"      # one version for every T3Lab MCP (Revit, CAD, SketchUp, Archicad, Tekla)
+BRIDGE_VERSION = "1.3.0"      # one version for every T3Lab MCP (Revit, CAD, SketchUp, Archicad, Tekla)
 HOST = "Revit"              # the app name on the T3Lab Agent Bar
 SERVER_NAME = "t3lab-revit-mcp"
 
@@ -173,7 +173,7 @@ LOCAL_NAMES = {t["name"] for t in LOCAL_TOOLS}
 NOT_RUNNING = (
     "Revit with the T3LabRevit add-in is not reachable (ports {}-{}). Open Revit (2022-2027); the add-in starts with it. "
     "Check in Revit: ribbon Add-Ins > T3Lab MCP > MCP Connection > Details (Update starts the server). Not installed yet? See "
-    "https://github.com/thanhtranarch/t3lab_revitmcp"
+    "https://github.com/thanhtranarch/t3lab_mcp"
 ).format(PORT_MIN, PORT_MAX)
 
 

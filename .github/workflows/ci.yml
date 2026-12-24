@@ -64,3 +64,165 @@ jobs:
       - name: Python is ARM64
         run: python -c "import platform, sys; print(sys.version, platform.machine()); sys.exit(platform.machine().upper() != 'ARM64')"
       - run: python tools/dev.py test --python-only
+
+  release-files:
+    needs: host
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - run: python tools/dev.py installer
+      - name: The installer against a fake PC
+        run: python -I installer/test_installer.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: dist/
+
+  install-on-windows:
+    # The real installers on a real Windows PC without a BIM app, from the built release files.
+    needs: release-files
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: dist
+      - name: PowerShell 5.1 parses every install.ps1
+        run: |
+          foreach ($f in "installer\install.ps1", "hosts\revit\install.ps1", "hosts\autocad\scripts\install.ps1") {
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile("$pwd\$f", [ref]$null, [ref]$errors) | Out-Null
+            if ($errors) { $errors | ForEach-Object { Write-Host $_ }; exit 1 }
+          }
+      - name: Install all five, as on a PC without Python
+        env:
+          T3LAB_MCP_OWN_PYTHON: "1"
+        run: |
+          New-Item -ItemType Directory -Force "$env:APPDATA\SketchUp\SketchUp 2025", "$env:USERPROFILE\.cursor", "$env:USERPROFILE\.config\opencode" | Out-Null
+          powershell -NoProfile -ExecutionPolicy Bypass -File dist\install.ps1 install all --source dist
+          if ($LASTEXITCODE -ne 0) { throw "exit $LASTEXITCODE" }
+          foreach ($f in "T3LabRevit\bridge.py", "Autodesk\Revit\Addins\2026\T3LabRevit.addin", "T3LabCAD\bridge.py",
+                         "Autodesk\ApplicationPlugins\T3LabCAD.bundle\PackageContents.xml", "T3LabSketchUp\bridge.py",
+                         "SketchUp\SketchUp 2025\SketchUp\Plugins\t3lab_sketchup_mcp.rb", "T3LabArchicad\bridge.py",
+                         "T3LabTekla\agent\2025\T3LabTekla.exe") {
+            if (-not (Test-Path "$env:APPDATA\$f")) { throw "missing $f" }
+          }
+          if (-not (Test-Path "$env:LOCALAPPDATA\T3LabMCP\python\python.exe")) { throw "no Python of its own" }
+      - name: Doctor
+        run: |
+          $out = & "$env:LOCALAPPDATA\T3LabMCP\t3lab-mcp.cmd" doctor --json
+          Write-Host $out
+          $rep = $out | ConvertFrom-Json
+          $version = (Get-Content VERSION).Trim()
+          if ($rep.python -notlike "*T3LabMCP\python\python.exe") { throw "wrong Python: $($rep.python)" }
+          foreach ($a in $rep.apps) {
+            if ($a.installed -ne $version) { throw "$($a.app): $($a.installed)" }
+            if ($a.clients.cursor -ne "connected" -or $a.clients.opencode -ne "connected") { throw "$($a.app): not connected" }
+            if ($a.answers -or -not $a.hint) { throw "$($a.app): no hint although it is not running" }
+          }
+      - name: An AI app's own command line starts each server
+        run: |
+          @'
+          import json, os, subprocess
+          with open(os.path.expanduser("~/.cursor/mcp.json"), encoding="utf-8") as f:
+              servers = json.load(f)["mcpServers"]
+          assert len(servers) == 5, list(servers)
+          ask = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+              "protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": {"name": "ci", "version": "1"}}}
+          for name, s in servers.items():
+              p = subprocess.run([s["command"]] + s["args"], input=(json.dumps(ask) + "\n").encode(), capture_output=True, timeout=60)
+              info = json.loads(p.stdout.splitlines()[0])["result"]["serverInfo"]
+              assert info["version"] == open("VERSION").read().strip(), info
+              print(name, info)
+          '@ | Set-Content ask.py -Encoding ASCII
+          & "$env:LOCALAPPDATA\T3LabMCP\python\python.exe" -I ask.py
+          exit $LASTEXITCODE
+      - name: The Tekla agent runs, and exits without Tekla
+        run: |
+          $exe = "$env:APPDATA\T3LabTekla\agent\2025\T3LabTekla.exe"
+          $p = Start-Process $exe -ArgumentList "--list-tools" -PassThru -Wait -RedirectStandardOutput tools.json
+          if ($p.ExitCode -ne 0) { throw "--list-tools exit $($p.ExitCode)" }
+          $n = ((Get-Content tools.json -Raw) | ConvertFrom-Json).tools.Count
+          if ($n -lt 20) { throw "too few tools: $n" }
+          $p = Start-Process $exe -ArgumentList "--wait=3" -PassThru -Wait
+          if ($p.ExitCode -ne 2) { throw "expected exit 2 (no Tekla), got $($p.ExitCode)" }
+          exit 0
+      - name: Remove everything
+        run: |
+          & "$env:LOCALAPPDATA\T3LabMCP\t3lab-mcp.cmd" remove --yes
+          if ($LASTEXITCODE -ne 0) { throw "exit $LASTEXITCODE" }
+          foreach ($d in "T3LabRevit", "T3LabCAD", "T3LabSketchUp", "T3LabArchicad", "T3LabTekla", "Autodesk\ApplicationPlugins\T3LabCAD.bundle",
+                         "Autodesk\Revit\Addins\2026\T3LabRevit.addin", "SketchUp\SketchUp 2025\SketchUp\Plugins\t3lab_sketchup_mcp.rb") {
+            if (Test-Path "$env:APPDATA\$d") { throw "$d left behind" }
+          }
+          if ((Get-Content "$env:USERPROFILE\.cursor\mcp.json" -Raw) -match "t3lab-") { throw "an entry left behind" }
+      - name: Revit's own installer over an old T3LabRevitMCP folder, then check, connect and uninstall
+        run: |
+          # the files it leaves are the test, not its exit code
+          $old = "$env:APPDATA\T3LabRevitMCP"
+          $new = "$env:APPDATA\T3LabRevit"
+          New-Item -ItemType Directory -Force "$old\audit" | Out-Null
+          Set-Content "$old\autostart.off" "off" -Encoding ASCII
+          Set-Content "$old\audit\2026-11-01.jsonl" "{}" -Encoding ASCII
+          powershell -NoProfile -ExecutionPolicy Bypass -File hosts\revit\install.ps1 -Source dist\T3LabRevitMCP.zip -Years 2024,2026 -NoClients -Yes
+          foreach ($y in 2024, 2026) {
+            $dll = ([xml](Get-Content "$env:APPDATA\Autodesk\Revit\Addins\$y\T3LabRevit.addin" -Raw)).RevitAddIns.AddIn.Assembly
+            foreach ($f in $dll, (Join-Path (Split-Path $dll) "scripting\T3LabRevit.Scripting.dll")) { if (-not (Test-Path $f)) { throw "missing $f" } }
+          }
+          foreach ($f in "bridge.py", "pylib\json\__init__.py", "autostart.off", "audit\2026-11-01.jsonl") {
+            if (-not (Test-Path "$new\$f")) { throw "missing $f" }
+          }
+          if (-not (Test-Path $old)) { throw "$old removed although no AI app was pointed at the new bridge (-NoClients)" }
+          $out = powershell -NoProfile -ExecutionPolicy Bypass -File "$new\install.ps1" -Check -Clients cursor *>&1 | Out-String
+          Write-Host $out
+          if ($out -notmatch "Installed version : \d" -or $out -notmatch '"revit_running": false') { throw "-Check" }
+          powershell -NoProfile -ExecutionPolicy Bypass -File "$new\install.ps1" -ConnectOnly -Clients cursor -Yes
+          $cfg = Get-Content "$env:USERPROFILE\.cursor\mcp.json" -Raw | ConvertFrom-Json
+          if ($cfg.mcpServers.'t3lab-revit-mcp'.args[1] -notlike "*T3LabRevit/bridge.py") { throw "cursor not registered" }
+          powershell -NoProfile -ExecutionPolicy Bypass -File "$new\install.ps1" -Uninstall -Yes -Clients cursor
+          foreach ($d in $new, $old, "$env:APPDATA\Autodesk\Revit\Addins\2024\T3LabRevit.addin") { if (Test-Path $d) { throw "$d left behind" } }
+          $cfg = Get-Content "$env:USERPROFILE\.cursor\mcp.json" -Raw | ConvertFrom-Json
+          if ($cfg.mcpServers.'t3lab-revit-mcp') { throw "cursor entry left behind" }
+          exit 0
+
+  release:
+    # A push to main publishes a new version. A version already published is left as it is; Run workflow replaces its files.
+    needs: [windows-on-arm, install-on-windows]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: dist
+      - name: GitHub Release
+        run: |
+          version=$(cat VERSION); tag="v$version"
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" dist/* --target "$GITHUB_SHA" --title "T3Lab MCP $version" \
+              --notes "Install or update, in PowerShell: irm https://github.com/$GITHUB_REPOSITORY/releases/latest/download/install.ps1 | iex"
+          elif [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            gh release upload "$tag" dist/* --clobber
+          else
+            echo "::warning::$tag is already published, so this push left it as it is. Raise the version to publish a new release."
+          fi

@@ -1,13 +1,11 @@
 <#
 .SYNOPSIS
   T3Lab Revit MCP: install the Revit add-in (2022-2027), the MCP bridge, and connect your AI apps
-  (Claude Desktop, Claude Code, Codex/ChatGPT, Cursor, VS Code, Copilot CLI, Gemini CLI, Antigravity, Windsurf).
+  (the 14 of register_mcp.py).
 
 .DESCRIPTION
-  One line, no admin rights, nothing else to install first:
-      irm https://raw.githubusercontent.com/thanhtranarch/t3lab_revitmcp/main/install.ps1 | iex
-  With options (e.g. no questions, for an AI agent running it for you):
-      & ([scriptblock]::Create((irm https://raw.githubusercontent.com/thanhtranarch/t3lab_revitmcp/main/install.ps1))) -Yes
+  Every T3Lab MCP at once, one line (it runs this script for Revit):
+      irm https://github.com/thanhtranarch/t3lab_mcp/releases/latest/download/install.ps1 | iex
   From a downloaded release (T3LabRevitMCP.zip, unzipped): double-click Install.cmd, or
       powershell -ExecutionPolicy Bypass -File install.ps1
 
@@ -48,7 +46,7 @@ $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 $env:PYTHONPATH = ""      # pyRevit sets a machine-wide PYTHONPATH that breaks other interpreters
 
-$Repo = "thanhtranarch/t3lab_revitmcp"
+$Repo = "thanhtranarch/t3lab_mcp"
 $ReleaseZip = "https://github.com/$Repo/releases/latest/download/T3LabRevitMCP.zip"
 # Windows on ARM: the native ARM64 embeddable Python for the bridge, MCP Connection and the Agent Bar (the add-in itself is x64,
 # as Revit is). The registry names the machine's own CPU even when this PowerShell runs as x64 under emulation.
@@ -416,7 +414,7 @@ if (Test-Path $settings) { Copy-Item $settings (Join-Path $Data "t3lab_mcp_setti
 $update = Join-Path $pkg "bridge\t3lab_update.py"   # Update: ribbon Update, bridge.py update
 if (Test-Path $update) { Copy-Item $update (Join-Path $Data "t3lab_update.py") -Force }
 Copy-Item (Join-Path $pkg "scripts\register_mcp.py") (Join-Path $Data "register_mcp.py") -Force
-foreach ($doc in "install.ps1", "Install.cmd", "README.md", "INSTALL_FOR_AI.md") {
+foreach ($doc in "install.ps1", "Install.cmd", "README.md") {
     $p = Join-Path $pkg $doc
     if (Test-Path $p) { Copy-Item $p (Join-Path $Data $doc) -Force }
 }

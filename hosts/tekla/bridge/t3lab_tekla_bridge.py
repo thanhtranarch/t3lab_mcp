@@ -2,7 +2,7 @@
 T3Lab Tekla agent (src/T3LabTekla.Agent, T3LabTekla.exe), which talks to the running
 Tekla Structures through the Tekla Open API.
 
-Deployed to %APPDATA%/T3LabTekla/bridge.py by scripts/install.ps1, and the client
+Deployed to %APPDATA%/T3LabTekla/bridge.py by the T3Lab MCP installer, and the client
 config points there (run with `python -I`, so a polluted PYTHONPATH such as
 pyRevit's cannot break the interpreter).
 
@@ -71,7 +71,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-BRIDGE_VERSION = "1.2.4"      # = Entry.Version in src/T3LabTekla.Agent; one version for every T3Lab MCP (1.2.4)
+BRIDGE_VERSION = "1.3.0"      # = Entry.Version in src/T3LabTekla.Agent; one version for every T3Lab MCP (1.3.0)
 HOST = "Tekla"              # the app name on the T3Lab Agent Bar
 SERVER_NAME = "t3lab-tekla-mcp"
 
@@ -178,7 +178,7 @@ LOCAL_NAMES = {t["name"] for t in LOCAL_TOOLS}
 
 NOT_RUNNING = (
     "No T3Lab Tekla agent answers (ports {}-{}). Open a model in Tekla Structures 2023-2026; the bridge starts the agent "
-    "itself (%APPDATA%/T3LabTekla/agent/<version>/T3LabTekla.exe; install it with MCP Control Connect or scripts/install.ps1)."
+    "itself (%APPDATA%/T3LabTekla/agent/<version>/T3LabTekla.exe; install it with the T3Lab MCP installer)."
 ).format(PORT_MIN, PORT_MAX)
 
 
@@ -842,7 +842,7 @@ def preview_guard(name, args, pinned):
     return coded("dry_run_unsupported",
                  "The T3Lab Tekla agent on port {} (version {}) has no review before apply: {} was not sent, nothing was run.".format(
                      port, info.get("version") or "unknown", " / ".join(sorted(k.lower() for k in keys))), False,
-                 hint="Update the T3Lab Tekla MCP (MCP Control Connect or scripts/install.ps1), or call the tool without dry_run / "
+                 hint="Update the T3Lab Tekla MCP (its Update, or the T3Lab MCP installer), or call the tool without dry_run / "
                       "preview_token after the user agreed to the change.", port=port), pinned
 
 

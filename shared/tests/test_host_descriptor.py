@@ -97,13 +97,11 @@ for tool in d.get("executeTools") or []:
 
 check("t3lab-host.json" in read("scripts", "package.py"), "scripts/package.py puts t3lab-host.json in the release zip")
 installers = [p for p in (os.path.join(ROOT, "install.ps1"), os.path.join(ROOT, "scripts", "install.ps1")) if os.path.isfile(p)]
-check(len(installers) == 1, "one install.ps1")
+check(len(installers) <= 1, "at most one install.ps1 (the common installer is installer/)")
 if installers:
     with open(installers[0], encoding="utf-8") as f:
         text = f.read()
-    # an installer that copies the whole release folder copies the descriptor too
-    check("t3lab-host.json" in text or re.search(r'Copy-Item \(Join-Path \$tmp "T3Lab\w+\\\*"\)', text) is not None,
-          "install.ps1 copies t3lab-host.json next to bridge.py")
+    check("t3lab-host.json" in text, "install.ps1 copies t3lab-host.json next to bridge.py")
 
 if FAILS:
     print("FAIL test_host_descriptor:\n  " + "\n  ".join(FAILS))

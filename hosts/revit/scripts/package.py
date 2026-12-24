@@ -3,7 +3,7 @@
     python scripts/package.py            # after building every Revit year (see README, or CI)
 
 Zip layout (one folder, so "Extract all" + Install.cmd just works):
-    T3LabRevitMCP/install.ps1, Install.cmd, README.md, INSTALL_FOR_AI.md, LICENSE
+    T3LabRevitMCP/install.ps1, Install.cmd, README.md, LICENSE
     T3LabRevitMCP/addin/<2022..2027>/T3LabRevit.Loader.dll, T3LabRevit.Core.dll (+ .pdb)
     T3LabRevitMCP/addin/<year>/scripting/   IronPython 3.4 engine for send_code_to_revit
     T3LabRevitMCP/pylib/                    Python standard library for it (IronPython.StdLib, trimmed)
@@ -77,7 +77,7 @@ def entries(configuration="Release"):
                      ("bridge/t3lab_mcp_settings.py", "bridge/t3lab_mcp_settings.py"),
                      ("bridge/t3lab_update.py", "bridge/t3lab_update.py"),
                      ("scripts/register_mcp.py", "scripts/register_mcp.py"), ("install.ps1", "install.ps1"),
-                     ("Install.cmd", "Install.cmd"), ("README.md", "README.md"), ("INSTALL_FOR_AI.md", "INSTALL_FOR_AI.md"),
+                     ("Install.cmd", "Install.cmd"), ("README.md", "README.md"),
                      ("LICENSE", "LICENSE")):
         path = os.path.join(ROOT, src)
         if os.path.isfile(path):
@@ -91,7 +91,7 @@ def build(dest=None):
     dest = dest or os.path.join(ROOT, "dist", "T3LabRevitMCP.zip")
     os.makedirs(os.path.dirname(dest), exist_ok=True)
     manifest = {"name": "T3LabRevitMCP", "version": version(), "years": YEARS, "server": "t3lab-revit-mcp",
-                "repo": "https://github.com/thanhtranarch/t3lab_revitmcp"}
+                "repo": "https://github.com/thanhtranarch/t3lab_mcp"}
     with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as z:
         for src, arc in entries():
             z.write(src, arc)

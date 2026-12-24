@@ -1,6 +1,6 @@
 # AGENTS.md — T3Lab Revit MCP
 
-**Asked to install / connect Revit for the user?** Follow [INSTALL_FOR_AI.md](INSTALL_FOR_AI.md). Do not build from source
+**Asked to install / connect Revit for the user?** Follow [INSTALL_FOR_AI.md](../../INSTALL_FOR_AI.md). Do not build from source
 for that: the installer downloads the released add-in.
 
 ## Repository (for agents changing the code)
@@ -33,8 +33,7 @@ Rules:
 - The bridge is also a command line (`bridge.py help`: status, tools, help, call, cursors, bar, reload, connect, settings, update, verify); every
   ribbon action has one. A new action gets a CLI command and, unless it is the user's (Agent Cursors off / Resume, MCP Connection, Update), an MCP tool.
 - Ribbon: three large buttons, in this order: Agent Cursors, MCP Connection, Update (owner, 2026-12-18). Icons are PNGs
-  embedded from `src/T3LabRevit.Loader/Icons` (ink + orange gradient, light / night). Update = `bridge/t3lab_update.py` (shared by all five
-  repos, with `tests/test_update.py`): asks before it downloads or installs, else reloads the server.
+  embedded from `src/T3LabRevit.Loader/Icons` (ink + orange gradient, light / night). Update = `bridge/t3lab_update.py` (in `shared/`, with `tests/test_update.py`): asks before it downloads or installs, else reloads the server.
 - Error results an agent acts on are JSON `{error_code, message, retryable, nothing_ran, hint}` (add-in: `revit_busy`,
   `paused_by_user`, `needs_active_document`, `stale_preview` (with `reason`), `dry_run_unsupported`; bridge: `tier_denied`,
   `tool_denied`, `revit_not_running`, `timeout`, `bridge_error`, `unauthorized`). Keep the codes stable.
@@ -51,7 +50,7 @@ Rules:
   `Core/Conductor.cs`, `Core/T3Style.cs` (bar palettes, action / agent colours, every word on the Agent Cursors bar) and
   `Loader/T3Icons.cs` (ribbon icons, PNG resources), `Loader/T3Update.cs` (the Update button). The ribbon (buttons, order, tooltips), the bar
   layout and the Status lines match too. Change both repos together.
-- Shared by all five T3Lab MCPs (Revit, CAD, SketchUp, Archicad, Tekla; change them together, see `docs/agent-cursors-ui.md`): the `# activity (T3Lab Agent Bar)` block in the bridge (only `HOST` differs), `bridge/t3lab_agent_bar.py`, `bridge/t3lab_mcp_settings.py` + `tests/test_settings.py`, `bridge/t3lab_update.py` + `tests/test_update.py`, the bar rows in `T3Style` (FeedSize / FeedShown / FilesMax / FilesShown), the cursor-on-model numbers in `T3Style` with `Core/CursorLayout.cs` (same rules as `T3Style.layout` in SketchUp and `cursor_layout()` in the Agent Bar; `tests/cursor_layout_cases.json` + `tests/test_cursor_layout.py`, docs §8) and the version (1.2.4 for every T3Lab MCP).
+- Shared by all five T3Lab MCPs (Revit, CAD, SketchUp, Archicad, Tekla; change them together, see `docs/agent-cursors-ui.md`): the `# activity (T3Lab Agent Bar)` block in the bridge (only `HOST` differs), `bridge/t3lab_agent_bar.py`, `bridge/t3lab_mcp_settings.py` + `tests/test_settings.py`, `bridge/t3lab_update.py` + `tests/test_update.py`, the bar rows in `T3Style` (FeedSize / FeedShown / FilesMax / FilesShown), the cursor-on-model numbers in `T3Style` with `Core/CursorLayout.cs` (same rules as `T3Style.layout` in SketchUp and `cursor_layout()` in the Agent Bar; `tests/cursor_layout_cases.json` + `tests/test_cursor_layout.py`, docs §8) and the version (1.3.0 for every T3Lab MCP).
 - Runs side by side with T3Lab (pyRevit, t3lab-revit-api) in the same Revit: keep our server name `t3lab-revit-mcp`, ports
   48910-48918, `%APPDATA%\T3LabRevit`, env vars `T3LABREVIT_*` (theirs: `t3lab-revit`, 48884-48894, `T3LabAI`, `T3LAB_*`).
   Connect AI never touches another server's entry. An `AssemblyResolve` handler answers only for our own DLLs

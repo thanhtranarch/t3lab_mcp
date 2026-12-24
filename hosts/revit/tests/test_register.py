@@ -113,7 +113,7 @@ def shared_tests():
         name, py.replace("\\", "\\\\")))
     code, out = run(env, "--check", "--json", *reg)
     got = by_client(out)
-    check("check --json: every known client, also the ones not on this PC", len(got) == 9 and got["windsurf"]["status"] == "not_found"
+    check("check --json: every known client, also the ones not on this PC", len(got) == 14 and got["windsurf"]["status"] == "not_found"
           and got["windsurf"]["found"] is False, got.keys())
     check("check --json: an old bridge path is stale, not registered", got["cursor"]["status"] == "stale" and
           "old bridge" in got["cursor"]["reason"] and got["cursor"]["wanted"]["args"][1] == bridge, got["cursor"])
