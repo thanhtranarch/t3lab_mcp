@@ -3326,7 +3326,7 @@
    "annotations": {
     "title": "Run AutoCAD command",
     "readOnlyHint": false,
-    "destructiveHint": false,
+    "destructiveHint": true,
     "openWorldHint": false
    }
   },
