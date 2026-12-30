@@ -91,9 +91,11 @@ else:
     check(d.get("documentArg") is None, "documentArg is null for transport mcp")
 
 snapshot = json.loads(read("bridge", "tools_snapshot.json"))
-names = {t.get("name") for t in (snapshot.get("tools") if isinstance(snapshot, dict) else snapshot)}
+tools = {t.get("name"): t for t in (snapshot.get("tools") if isinstance(snapshot, dict) else snapshot)}
 for tool in d.get("executeTools") or []:
-    check(tool in names, "execute tool {} is in tools_snapshot.json".format(tool))
+    check(tool in tools, "execute tool {} is in tools_snapshot.json".format(tool))
+    # it can do anything the app can: an AI app that asks the user by this hint has to ask
+    check(((tools.get(tool) or {}).get("annotations") or {}).get("destructiveHint") is True, "execute tool {} says destructiveHint true".format(tool))
 
 check("t3lab-host.json" in read("scripts", "package.py"), "scripts/package.py puts t3lab-host.json in the release zip")
 installers = [p for p in (os.path.join(ROOT, "install.ps1"), os.path.join(ROOT, "scripts", "install.ps1")) if os.path.isfile(p)]

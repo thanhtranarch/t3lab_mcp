@@ -1,6 +1,6 @@
 // Review before apply and wire protocol 1 without Tekla: canonical argument hash, fingerprint of the touched objects,
 // preview tokens (single use, expiry, bound to tool / arguments / model / fingerprint, capacity), the verify check and the
-// auth token, Show on model. dotnet run --project tests/preview_test   (exit code = number of failures)
+// auth token, Show on model, the code behind a macro name. dotnet run --project tests/preview_test   (exit code = number of failures)
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -130,6 +130,40 @@ static class Test
         Check(ShowOnModelPlan.Ids(D("moved", 2), new[] { 3, 4 }).SequenceEqual(new[] { 3, 4 }), "show on model: a count answer shows the ids given");
         Check(ShowOnModelPlan.Ids(D("created", Enumerable.Range(1, 900).Cast<object>().ToList()), null).Count == ShowOnModelPlan.Max,
               "show on model: at most Max objects");
+
+        // 7 run_macro: the file behind a macro name, its code and the hash the token is bound to
+        string root = Path.Combine(Path.GetTempPath(), "t3lab_tk_macro_" + Guid.NewGuid().ToString("N"));
+        string common = Path.Combine(root, "common", "macros"), firm = Path.Combine(root, "firm"), model = Path.Combine(root, "Hall");
+        void Put(string text, params string[] at)
+        {
+            string p = Path.Combine(at);
+            Directory.CreateDirectory(Path.GetDirectoryName(p));
+            File.WriteAllText(p, text);
+        }
+        Put("// chào", common, "modeling", "Hello.cs");
+        Put("// drawing", common, "drawings", "Mark.cs");
+        Put("// firm", firm, "modeling", "Twice.cs");
+        Put("// model", model, "macros", "modeling", "Twice.cs");
+        Put("binary", common, "modeling", "Hello.cs.dll");
+        List<string> dirs = MacroSource.Folders("%XSDATADIR%/macros; " + firm + ";", n => n == "XSDATADIR" ? Path.Combine(root, "common") : null, model);
+        Check(dirs.Count == 4 && dirs[1] == firm, "macro folders: both of XS_MACRO_DIRECTORY, %NAME% looked up, then the model's");
+        List<MacroFile> hello = MacroSource.Find("Hello.cs", dirs);
+        Check(hello.Count == 1 && hello[0].Code == "// chào" && !hello[0].Cut && Regex.IsMatch(hello[0].Sha256, "^[0-9a-f]{64}$"), "macro in the modeling folder: its code");
+        Check(MacroSource.Find("Hello", dirs).Count == 1, "macro name without .cs");
+        Check(MacroSource.Find(@"..\drawings\Mark.cs", dirs).Count == 1 && MacroSource.Find("Mark.cs", dirs).Count == 0, "drawing macro: ..\\drawings\\Name.cs only");
+        Check(MacroSource.Find("Twice.cs", dirs).Count == 2, "one name in two folders: both are shown");
+        Check(MacroSource.Find("Nope.cs", dirs).Count == 0 && MacroSource.Find("Hello.cs.dll", dirs).Count == 0 && MacroSource.Find("", dirs).Count == 0,
+            "no source to show: nothing found");
+        string s0 = Fingerprint.Of("m", MacroSource.State(hello));
+        Check(s0 == Fingerprint.Of("m", MacroSource.State(MacroSource.Find("Hello.cs", dirs))), "same file, same state");
+        Put(new string('x', MacroSource.MaxCode + 5), common, "modeling", "Hello.cs");
+        MacroFile big = MacroSource.Find("Hello.cs", dirs)[0];
+        Check(s0 != Fingerprint.Of("m", MacroSource.State(new[] { big })), "an edited file is another state");
+        Check(big.Cut && big.Code.Contains("cut here"), "a long file says it is cut");
+        string cut = big.Sha256;
+        Put(new string('x', MacroSource.MaxCode + 4) + "y", common, "modeling", "Hello.cs");
+        Check(cut != MacroSource.Find("Hello.cs", dirs)[0].Sha256, "a change past the cut counts too");
+        try { Directory.Delete(root, true); } catch (IOException) { }
 
         Console.WriteLine(_fail == 0 ? "all ok" : _fail + " failure(s)");
         return _fail;

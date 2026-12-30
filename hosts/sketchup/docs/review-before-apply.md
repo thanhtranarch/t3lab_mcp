@@ -122,8 +122,10 @@ The bridge's `initialize` lists `capabilities.experimental["t3lab/reviewBeforeAp
 
 ## NEEDS VERIFICATION in SketchUp
 
-CI runs the tests on a fake SketchUp API only. To test by hand in SketchUp 2021 and 2026 (Windows):
+CI runs the tests on a fake SketchUp API only. To test by hand in SketchUp 2021, 2026 and 2027 (Windows):
 
+- SketchUp 2027 (Ruby 3.4): the extension loads (Extensions › T3Lab MCP is there, no error in the Ruby Console),
+  `screenshot` answers a picture, and the Agent Cursors bar opens.
 - [ASSUMPTION] `abort_operation` undoes everything the tool did in the open operation (entities, tags, materials,
   attributes, loaded definitions), leaves no Undo item, and erased entities are found again by persistent id afterwards.
 - [ASSUMPTION] `ModelObserver#onTransactionCommit / onTransactionUndo / onTransactionRedo` fire for every operation,

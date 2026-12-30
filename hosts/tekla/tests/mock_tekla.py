@@ -11,6 +11,7 @@ before apply (Preview.cs) for set_user_properties and delete_objects on a small 
 preview and a pv1: token bound to the tool, the argument hash (canonical(), the same hash as ArgsHash.cs) and the
 fingerprint of the touched objects; the apply redeems it once. T3LABTEKLA_MOCK_OLD=1: an agent of version 1.0.0
 (protocol 0, no capabilities, no token) that ignores dry_run and writes: what the bridge guard must protect against.
+T3LABTEKLA_MOCK_OLD=1.3.1: review before apply, but not for run_macro, which runs at once.
 """
 import hashlib
 import json
@@ -25,7 +26,11 @@ PORT = int(os.environ.get("T3LABTEKLA_PORT_RANGE", "49931-49931").split("-")[0])
 DATA = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "T3LabTekla")
 PAUSE = os.path.join(DATA, "paused")
 OLD = os.environ.get("T3LABTEKLA_MOCK_OLD") == "1"
+MACRO_AT_ONCE = OLD or os.environ.get("T3LABTEKLA_MOCK_OLD") == "1.3.1"
 TOKEN = None if OLD else secrets.token_hex(32)
+if MACRO_AT_ONCE and not OLD:      # a second agent keeps the token of the one that runs
+    with open(os.path.join(DATA, "auth_token"), encoding="utf-8") as f:
+        TOKEN = f.read()
 with open(os.path.join(ROOT, "bridge", "tools_snapshot.json"), encoding="utf-8") as f:
     TOOLS = json.load(f)["tools"]
 TOOLS += [
@@ -36,7 +41,10 @@ TOOLS += [
 ]
 READ_ONLY = {t["name"] for t in TOOLS if (t.get("annotations") or {}).get("readOnlyHint")}
 PREVIEW = {t["name"] for t in TOOLS if "preview_token" in ((t.get("inputSchema") or {}).get("properties") or {})}
-MODEL = {"objects": {1001: {"guid": "g-1001", "udas": {"LOT": 1}}, 1002: {"guid": "g-1002", "udas": {}}}, "writes": 0}
+if MACRO_AT_ONCE:
+    PREVIEW.discard("run_macro")
+MODEL = {"objects": {1001: {"guid": "g-1001", "udas": {"LOT": 1}}, 1002: {"guid": "g-1002", "udas": {}}}, "writes": 0, "macros": []}
+MACROS = os.path.join(DATA, "mock_macros")
 TOKENS = {}     # token -> (tool, args hash, fingerprint, expires)
 SPENT = set()
 SLOT = threading.Lock()
@@ -85,6 +93,18 @@ def truthy(v):
 
 def plan(name, args):
     """(rows over every touched field, result, execute) as the agent's planners; raises ValueError for a wrong id."""
+    if name == "run_macro":      # PlanMacro: the file's code, the token bound to its content
+        path = os.path.join(MACROS, "modeling", str(args.get("name")))
+        if not os.path.isfile(path):
+            raise ValueError("No macro file {} to show, so it was not run.".format(args.get("name")))
+        with open(path, encoding="utf-8") as f:
+            code = f.read()
+
+        def execute():
+            MODEL["macros"].append(args["name"])
+            return {"started": args["name"]}
+        return [{"id": os.path.basename(path), "uniqueId": None, "category": "macro", "name": path, "field": "run", "before": None,
+                 "after": code}], {"macro": args["name"]}, execute
     ids = [int(i) for i in args.get("ids") or []]
     for i in ids:
         if i not in MODEL["objects"]:
@@ -118,8 +138,8 @@ def plan(name, args):
 
 
 def fingerprint(rows):
-    return hashlib.sha256("\n".join(sorted(r["id"] + "/" + r["uniqueId"] + "|" + r["field"] + "|" + canonical(r["before"], False)
-                                           for r in rows)).encode()).hexdigest()
+    return hashlib.sha256("\n".join(sorted(r["id"] + "/" + str(r["uniqueId"]) + "|" + r["field"] + "|" + canonical(r["before"], False)
+                                           + (r["after"] if r["field"] == "run" else "") for r in rows)).encode()).hexdigest()
 
 
 def coded(code, message, nothing_ran=True, **extra):
@@ -129,7 +149,7 @@ def coded(code, message, nothing_ran=True, **extra):
 
 
 def preview_call(name, args):
-    dry = truthy(args.get("dry_run"))
+    dry = truthy(args.get("dry_run")) or (name == "run_macro" and not args.get("preview_token"))
     token = None if dry else args.get("preview_token")
     if not dry and not token:
         rows, result, execute = plan(name, args)
@@ -193,7 +213,7 @@ def call(params):
         HOLDER.update(agent=label(params.get("client")), tool=name)
         if name == "get_status":
             return text({"tekla": "2025.0", "model": "Hall", "model_path": "C:/TeklaStructuresModels/Hall", "agent": "1.3.1",
-                         "writes": MODEL["writes"], "udas": {str(k): v["udas"] for k, v in MODEL["objects"].items()}})
+                         "writes": MODEL["writes"], "macros": MODEL["macros"], "udas": {str(k): v["udas"] for k, v in MODEL["objects"].items()}})
         if name == "fail":
             return text("mock failure", True)
         if name == "slow":
@@ -203,6 +223,11 @@ def call(params):
             if OLD:      # 1.0.0: dry_run and preview_token are unknown arguments, ignored: the change is made
                 return text(plan(name, args)[2]())
             return preview_call(name, args)
+        if name == "run_macro":
+            if not MACRO_AT_ONCE:
+                return preview_call(name, args)
+            MODEL["macros"].append(args.get("name"))       # until 1.3.1: runs at once
+            return text({"started": args.get("name")})
         if name == "create_beam":
             return text({"id": 1001, "type": "beam", "start": args.get("start"), "end": args.get("end")})
         return text({"ok": True, "tool": name})

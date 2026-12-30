@@ -14,6 +14,8 @@ Rules:
 - After adding or changing a tool: `ruby scripts/gen_tools_snapshot.rb`.
 - Gates (CI): `ruby -wc` on every .rb, `ruby tests/test_conductor.rb`, `ruby tests/test_preview.rb`, `ruby scripts/gen_tools_snapshot.rb --check`,
   `python -I tests/smoke_bridge.py`, `python -I tests/test_register.py`, `python -I tests/test_settings.py`, `python scripts/package.py`.
+- The Ruby tests run with `ruby --disable=gems` on 2.7 (SketchUp 2021–2023) and 3.4 (SketchUp 2027): no `require` of a library
+  that left Ruby's defaults (`base64`, `csv`, `drb`, `mutex_m`, `bigdecimal` in 3.4). Base64 is `[bytes].pack('m0')`.
 - Error results an agent acts on are JSON `{error_code, message, retryable, nothing_ran, hint}`: `sketchup_busy`,
   `paused_by_user`, `stale_preview`, `dry_run_unsupported`, `unauthorized` (extension); `tier_denied`, `tool_denied`, `sketchup_not_running`, `timeout`, `bridge_error`, `dry_run_unsupported` (bridge guard: never sends `dry_run` / `preview_token`
   to a SketchUp whose live health does not list `dry_run`).

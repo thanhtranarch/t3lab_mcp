@@ -9,6 +9,8 @@ namespace T3LabTekla.Agent
     internal sealed class PlanRow
     {
         public int Id;
+        /// <summary>The id of a row that is no Tekla object (a macro file); null: Id.</summary>
+        public string Key;
         public string Guid, Category, Name, Field, Unit;
         public object Before, After;
         /// <summary>Reads the field again from the model (verify after apply). Throws when it cannot.</summary>
@@ -20,7 +22,7 @@ namespace T3LabTekla.Agent
         {
             var r = new Dictionary<string, object>
             {
-                ["id"] = Id.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["id"] = Key ?? Id.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 ["uniqueId"] = Guid,
                 ["category"] = Category,
                 ["name"] = Name,
@@ -44,6 +46,12 @@ namespace T3LabTekla.Agent
         /// <summary>Every touched field, changed or not (the fingerprint covers them all; the change list only the changed ones).</summary>
         public readonly List<PlanRow> Fields = new List<PlanRow>();
         public readonly List<object> Warnings = new List<object>();
+        /// <summary>More the token is bound to than the fields' before values (the content of a macro file).</summary>
+        public readonly List<KeyValuePair<string, object>> State = new List<KeyValuePair<string, object>>();
+        /// <summary>What the state check covers, and the note of a dry run, when the usual words do not fit.</summary>
+        public string StateCheck, Note;
+        /// <summary>False: what the call does to the model is not known before it runs (a macro), so no effects are counted.</summary>
+        public bool EffectsKnown = true;
         /// <summary>What the tool answers; Execute may answer more (e.g. the objects as they are after Modify).</summary>
         public Dictionary<string, object> Result = new Dictionary<string, object>();
         public Func<object> Execute;
@@ -87,9 +95,10 @@ namespace T3LabTekla.Agent
     {
         public readonly PreviewRefusal Why;
 
-        public StalePreviewException(PreviewRefusal why, string tool, string model) : base(Text(why, tool, model)) => Why = why;
+        public StalePreviewException(PreviewRefusal why, string tool, string model, string touched = null)
+            : base(Text(why, tool, model, touched ?? $"The objects {tool} touches")) => Why = why;
 
-        static string Text(PreviewRefusal why, string tool, string model)
+        static string Text(PreviewRefusal why, string tool, string model, string touched)
         {
             switch (why)
             {
@@ -98,7 +107,7 @@ namespace T3LabTekla.Agent
                 case PreviewRefusal.ToolMismatch: return $"That preview_token is for another tool, not {tool}. Nothing was changed.";
                 case PreviewRefusal.ArgumentsChanged: return $"The arguments of {tool} differ from the previewed ones. Nothing was changed.";
                 case PreviewRefusal.DocumentMismatch: return $"That preview was made in another Tekla model, not '{model}'. Nothing was changed.";
-                case PreviewRefusal.DocumentChanged: return $"The objects {tool} touches changed in '{model}' since the preview. Nothing was changed.";
+                case PreviewRefusal.DocumentChanged: return $"{touched} changed in '{model}' since the preview. Nothing was changed.";
                 default: return $"Unknown preview_token (Tekla or the T3Lab agent restarted since the preview?). Nothing was changed.";
             }
         }
@@ -151,7 +160,8 @@ namespace T3LabTekla.Agent
         public static bool Commit(Model model, string message) => model.CommitChanges(message);
 
         static string State(string key, Plan plan) =>
-            Fingerprint.Of(key, plan.Fields.Select(f => new KeyValuePair<string, object>(Fingerprint.Key(f.Id + "/" + f.Guid, f.Field), f.Before)));
+            Fingerprint.Of(key, plan.Fields.Select(f => new KeyValuePair<string, object>(Fingerprint.Key(f.Id + "/" + f.Guid, f.Field), f.Before))
+                .Concat(plan.State));
 
         static Dictionary<string, object> Effects(List<PlanRow> changed)
         {
@@ -189,14 +199,14 @@ namespace T3LabTekla.Agent
             answer["changes_total"] = changed.Count;
             answer["warnings"] = warnings;
             answer["errors"] = errors;
-            answer["effects"] = Effects(changed);
+            if (plan == null || plan.EffectsKnown) answer["effects"] = Effects(changed);
             answer["can_apply"] = canApply;
             answer["preview_token"] = ticket?.Token;
             if (ticket != null) answer["expires_in_s"] = (int)Tokens.Ttl.TotalSeconds;
-            answer["state_check"] = "the objects this change touches";
+            answer["state_check"] = plan?.StateCheck ?? "the objects this change touches";
             answer["undo_name"] = UndoName(def);
             answer["note"] = canApply
-                ? "Nothing was changed. Computed from the objects' current values, not run in Tekla: checks Tekla makes only on a real run " +
+                ? plan.Note ?? "Nothing was changed. Computed from the objects' current values, not run in Tekla: checks Tekla makes only on a real run " +
                   "are not known. To apply exactly this, call the same tool with the same arguments and preview_token (once, within " +
                   (int)Tokens.Ttl.TotalMinutes + " min, while these objects stay as they are)."
                 : "Nothing was changed, and this call cannot be applied as it is: see errors.";
@@ -224,7 +234,7 @@ namespace T3LabTekla.Agent
             }
             PreviewRefusal why = Tokens.Redeem(token, def.Name, hash, key, state, out PreviewTicket ticket);
             if (why == PreviewRefusal.None && plan == null) why = PreviewRefusal.DocumentChanged;
-            if (why != PreviewRefusal.None) throw new StalePreviewException(why, def.Name, ticket?.DocTitle ?? ModelTitle(model));
+            if (why != PreviewRefusal.None) throw new StalePreviewException(why, def.Name, ticket?.DocTitle ?? ModelTitle(model), def.ReviewFirst ? "The macro file" : null);
 
             List<PlanRow> changed = plan.Fields.Where(f => f.Changes).ToList();
             object result = plan.Execute();
@@ -235,14 +245,10 @@ namespace T3LabTekla.Agent
             foreach (PlanRow r in changed)
             {
                 object actual = null;
-                bool ok;
-                try
-                {
-                    actual = r.ReadBack(model);
-                    ok = true;
-                }
+                bool ok = r.ReadBack != null;       // a macro row has nothing to read back
+                try { if (ok) actual = r.ReadBack(model); }
                 catch (Exception) { ok = false; }
-                verify.Add(r.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), r.Field, r.After, actual, ok);
+                verify.Add(r.Key ?? r.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), r.Field, r.After, actual, ok);
             }
 
             var answer = result as Dictionary<string, object> ?? new Dictionary<string, object>();
@@ -254,7 +260,7 @@ namespace T3LabTekla.Agent
             answer["changes_total"] = changed.Count;
             answer["warnings"] = new List<object>(plan.Warnings);
             answer["errors"] = errors;
-            answer["effects"] = Effects(changed);
+            if (plan.EffectsKnown) answer["effects"] = Effects(changed);
             answer["undo_name"] = UndoName(def);
             answer["verify"] = verify.ToJson();
             return answer;

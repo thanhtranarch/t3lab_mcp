@@ -248,7 +248,8 @@ python -I tests/test_register.py
 python -I tests/test_settings.py
 ```
 
-CI (`.github/workflows/ci.yml`) also runs `ruby -wc` on every .rb file and `python scripts/package.py`. Notes for agents
+CI (`.github/workflows/ci.yml`) runs the Ruby tests on Ruby 2.7 and 3.4 with `--disable=gems` (only what ships with Ruby
+itself, as inside SketchUp). It also runs `ruby -wc` on every .rb file and `python scripts/package.py`. Notes for agents
 changing the code: [`AGENTS.md`](AGENTS.md).
 
 ## Troubleshooting
@@ -267,6 +268,10 @@ changing the code: [`AGENTS.md`](AGENTS.md).
 
 **NEEDS VERIFICATION in SketchUp:** the tests run the real server on a fake SketchUp API (`tests/fake_sketchup.rb`), not
 inside SketchUp. Supported: SketchUp 2021–2026 on Windows.
+
+**SketchUp 2027:** the installer already puts the extension there, and CI runs the tests on Ruby 3.4, the Ruby of SketchUp
+2027 (and on 2.7, the Ruby of 2021–2023). NEEDS VERIFICATION in SketchUp 2027 before it counts as supported: the list is in
+`docs/review-before-apply.md`.
 
 ## Version history
 

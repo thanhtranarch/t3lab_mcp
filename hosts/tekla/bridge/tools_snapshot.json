@@ -1057,13 +1057,21 @@
     {
       "name": "run_macro",
       "title": "Run macro",
-      "description": "Run a Tekla macro (a .cs file in the macro folders) by name. Any action Tekla can do: only for clients a person watches.",
+      "description": "Run a Tekla macro (a .cs file in the macro folders) by name, in two calls. The first shows its code (changes[].after) and returns a preview_token; nothing runs. Show the code to the user; when they agree, call again with the same name and the preview_token to run it. Any action Tekla can do: only for clients a person watches.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "name": {
             "type": "string",
-            "description": "Macro file name, e.g. MyMacro.cs"
+            "description": "Macro file name, e.g. MyMacro.cs, or ../drawings/MyMacro.cs for a drawing macro"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "The same as a call without preview_token: shows what would run and returns a preview_token; nothing runs"
+          },
+          "preview_token": {
+            "type": "string",
+            "description": "Run exactly what was shown: the preview_token of that answer, with the same arguments. Refused (stale_preview, nothing ran) when it changed since"
           }
         },
         "required": [
@@ -1073,7 +1081,7 @@
       "annotations": {
         "title": "Run macro",
         "readOnlyHint": false,
-        "destructiveHint": false,
+        "destructiveHint": true,
         "openWorldHint": false
       }
     }

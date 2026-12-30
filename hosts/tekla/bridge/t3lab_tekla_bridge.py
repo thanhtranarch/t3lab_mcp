@@ -119,7 +119,8 @@ INSTRUCTIONS = (
     "Model with create_beam, create_column, create_plate, create_grid, create_bolts, create_weld; edit with modify_parts, "
     "set_user_properties, set_phase, move_objects, copy_objects, delete_objects; show with select_objects. Profiles and "
     "materials must exist in the Tekla catalogs (HEA300, IPE200, PL20, S235JR, C30/37 ...). save_model saves; create_report "
-    "runs a report template. run_macro runs a Tekla macro (only when listed: a person-watched client). "
+    "runs a report template. run_macro shows a Tekla macro's code first and runs it when called again with "
+    "the preview_token (only when listed: a person-watched client). "
     "Review before apply: a write tool that lists preview_token (modify_parts, set_user_properties, set_phase, delete_objects) "
     "takes dry_run=true (changes nothing; returns changes [{id, field, before, after}], warnings, errors, can_apply and a "
     "preview_token; computed from the objects, not run in Tekla); show the changes, then call the same tool with the same "
@@ -213,6 +214,7 @@ def option(name, env, default=None):
 
 TIERS = ("read", "trusted", "experimental")
 EXPERIMENTAL = {"run_macro"}     # any Tekla macro: only for clients with a person at the keyboard
+REVIEW_FIRST = {"run_macro"}     # without a preview_token it only shows what would run (the macro's code)
 AGENT = (option("agent", "T3LABTEKLA_AGENT") or "").strip()[:64] or None
 LANE = (option("lane", "T3LABTEKLA_LANE") or "person").strip().lower()
 TIER = DENY = AUDIT = QUEUE_WAIT_S = None   # load_options()
@@ -821,6 +823,12 @@ def preview_guard(name, args, pinned):
     """K.3 rule 3: dry_run / preview_token reach only an agent whose live health lists "dry_run". Returns (refusal, pinned):
     a refusal to answer, or the port to send to (pinned there: no fail-over, the token lives in that agent only)."""
     keys = [k for k in list(args) if isinstance(k, str) and k.lower() in PREVIEW_ARGS]
+    review_first = name in REVIEW_FIRST and not any(args[k] for k in keys if k.lower() == "preview_token")
+    if review_first:       # never the call an older agent would run at once
+        for k in keys:
+            args.pop(k)
+        args["dry_run"] = True
+        keys = ["dry_run"]
     if not keys:
         return None, pinned
     try:
@@ -828,12 +836,19 @@ def preview_guard(name, args, pinned):
     except Unreachable:
         return coded("tekla_not_running", NOT_RUNNING if not pinned else "No T3Lab Tekla agent on port {} (pinned call not run).".format(pinned),
                      True), pinned
-    if "dry_run" in capabilities(info):
+    shows = name not in REVIEW_FIRST or name in ((info.get("preview") or {}).get("tools") or [])
+    if "dry_run" in capabilities(info) and shows:
         return None, port
     if info.get("authorized") is False:
         return coded("unauthorized", "The T3Lab Tekla agent on port {} needs its auth token, and %APPDATA%/T3LabTekla/auth_token could not be "
                      "read. Nothing was run.".format(port), True,
                      hint="Restart Tekla Structures (the agent writes its token when it starts), then retry."), pinned
+    if name in REVIEW_FIRST:
+        return coded("dry_run_unsupported",
+                     "The T3Lab Tekla agent on port {} (version {}) cannot show a macro's code before it runs, so {} was not sent. "
+                     "Nothing was run.".format(port, info.get("version") or "unknown", name), False,
+                     hint="Restart Tekla Structures: the agent it starts next is the updated one. Or ask the user to run the macro.",
+                     port=port), pinned
     wants = any(truthy(args[k]) if k.lower() == "dry_run" else bool(args[k]) for k in keys)
     if not wants:      # dry_run=false / an empty token: a plain call, sent without them
         for k in keys:
