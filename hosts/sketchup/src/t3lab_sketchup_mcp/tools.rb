@@ -1,7 +1,6 @@
 require 'json'
 require 'stringio'
 require 'tmpdir'
-require 'base64'
 
 # The tools. Entities are addressed by persistent id (stable across saves). Lengths mm, areas m², volumes m³, angles
 # degrees, points [x, y, z] in model axes. Each change is one undo step (Server#run). Names, tags, attribute values come
@@ -284,7 +283,7 @@ module T3Lab
             action: 'view', props: { 'width' => R.int('Pixels (default 1280)'), 'transparent' => R.bool('Transparent background') }) do |args, ctx|
         path = File.join(Dir.tmpdir, "t3lab_sketchup_#{Process.pid}.png")
         model!.active_view.write_image(filename: path, width: (args['width'] || 1280).to_i, antialias: true, transparent: args['transparent'] ? true : false)
-        data = Base64.strict_encode64(File.binread(path))
+        data = [File.binread(path)].pack('m0')      # base64; the library is no longer part of Ruby 3.4 (SketchUp 2027)
         [{ 'type' => 'image', 'data' => data, 'mimeType' => 'image/png' }, { 'type' => 'text', 'text' => JSON.generate('path' => path) }]
       end
 
@@ -665,7 +664,7 @@ module T3Lab
 
       R.add('eval_ruby', 'Run Ruby', 'Run Ruby in SketchUp (the full SketchUp API). Returns the value of the last line and what was printed. ' \
                                      'One undo step. Prefer the dedicated tools; only for a person-watched client (tier experimental).',
-            kind: :write, action: 'code', props: { 'code' => R.str('Ruby code') }, required: ['code']) do |args, _ctx|
+            kind: :write, action: 'code', destructive: true, props: { 'code' => R.str('Ruby code') }, required: ['code']) do |args, _ctx|
         out = StringIO.new
         old = $stdout
         $stdout = out

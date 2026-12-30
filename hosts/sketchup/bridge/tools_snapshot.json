@@ -1164,7 +1164,7 @@
       "annotations": {
         "title": "Run Ruby",
         "readOnlyHint": false,
-        "destructiveHint": false,
+        "destructiveHint": true,
         "openWorldHint": false
       }
     },
