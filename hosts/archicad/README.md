@@ -249,10 +249,14 @@ Tests (no Archicad needed: `tests/mock_archicad.py` stands in for the JSON API a
 ```bash
 python -I tests/smoke_bridge.py
 python -I tests/test_preview.py
+python -I tests/test_tapir_commands.py
 python -I tests/test_register.py
 python -I tests/test_settings.py
 python -I scripts/gen_tools_snapshot.py --check
 ```
+
+`test_tapir_commands.py` checks every Tapir command name the bridge sends against the command lists of Tapir 1.0.7, 2.2.0 and
+3.2.0 (`tests/tapir_commands.json`). When a new Tapir is out: `python scripts/update_tapir_commands.py <versions>`.
 
 CI: `.github/workflows/ci.yml`. Notes for agents changing the code: [`AGENTS.md`](AGENTS.md).
 

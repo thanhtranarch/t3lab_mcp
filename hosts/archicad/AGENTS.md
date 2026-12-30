@@ -9,7 +9,10 @@
 
 Rules:
 - After adding or changing a tool: `python -I scripts/gen_tools_snapshot.py`.
-- Gates (CI): `python -I scripts/gen_tools_snapshot.py --check`, `python -I tests/smoke_bridge.py`, `python -I tests/test_preview.py`, `python -I tests/test_register.py`, `python scripts/package.py`.
+- Gates (CI): `python -I scripts/gen_tools_snapshot.py --check`, `python -I tests/smoke_bridge.py`, `python -I tests/test_preview.py`, `python -I tests/test_tapir_commands.py`, `python -I tests/test_register.py`, `python scripts/package.py`.
+- A Tapir command name must exist in every Tapir listed in `tests/tapir_commands.json` that has the feature. Tapir renames commands
+  (`GetStoryInfo` became `GetStories` in 1.1.5): send a renamed one through `tapir_renamed((new, old))`. New Tapir release:
+  `python scripts/update_tapir_commands.py 1.0.7 2.2.0 <newest>`, then the test.
 - Error codes: `archicad_busy`, `paused_by_user`, `tapir_missing`, `tier_denied`, `tool_denied`, `archicad_not_running`, `timeout`, `bridge_error`, `stale_preview`, `dry_run_unsupported`. Keep them stable.
 - Review before apply (`docs/review-before-apply.md`): needs Tapir >= 2.2.0 (`ExecuteCommands` with `dryRun`). A tool gets `dry_run` / `preview_token` only through `PREVIEW_PLANS` (a plan made of commands `ExecuteCommands` accepts). Never send `dryRun` to Archicad outside that path: a command that does not know it would just run.
 - `bridge/t3lab-host.json` is the host descriptor T3Lab Harness reads (ports, health app, data folder, server name, `--agent` / `--lane` variables, execute tools). It ships in the release zip and next to `bridge.py`. Change it with the bridge constants it mirrors: `python -I tests/test_host_descriptor.py` (CI) checks they match. `tests/test_host_descriptor.py` is the same file in all five repos.

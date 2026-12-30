@@ -68,6 +68,9 @@ def body(result):
         return {"text": result["content"][0]["text"]}
 
 
+STORIES = {"rows": [{"index": 0, "name": "Ground Floor", "level_mm": 0.0}, {"index": 1, "name": "Level 1", "level_mm": 3200.0}]}
+
+
 def mock(port, *flags):
     p = subprocess.Popen([sys.executable, "-I", MOCK, str(port)] + list(flags), stdout=subprocess.PIPE)
     p.stdout.readline()
@@ -226,6 +229,7 @@ def main():
         r = body(c.call("get_element_details", {"guids": ["W-1"]}))
         check("get_element_details: reads back the layer set above", r["rows"][0]["layerIndex"] == 2, r)
         check("select via Tapir", body(c.call("get_selection"))["rows"] == [{"guid": "W-1", "type": "Wall"}])
+        check("list_stories (GetStories)", body(c.call("list_stories")) == STORIES, c.call("list_stories"))
 
         # review before apply with Tapir 1.2.0: not advertised, and dry_run / preview_token never reach Archicad
         check("Tapir 1.2.0: no dry_run capability", st.get("capabilities") == [] and st["preview"]["available"] is False, st)
@@ -293,7 +297,17 @@ def main():
         c.init()
         r = body(c.call("get_selection"))
         check("no Tapir: tapir_missing with the install hint", r.get("error_code") == "tapir_missing" and "Tapir" in r.get("hint", ""), r)
+        r = body(c.call("list_stories"))
+        check("no Tapir: list_stories names the current command", r.get("error_code") == "tapir_missing" and "GetStories" in r["message"], r)
         check("no Tapir: the official API tools still work", body(c.call("query_elements", {"detail": "count"})).get("count") == 3)
+        c.close()
+    finally:
+        m.kill()
+    m = mock(49932, "--tapir=1.0.7")
+    try:
+        c = Client(env)
+        c.init()
+        check("Tapir 1.0.7: list_stories falls back to GetStoryInfo", body(c.call("list_stories")) == STORIES, c.call("list_stories"))
         c.close()
     finally:
         m.kill()

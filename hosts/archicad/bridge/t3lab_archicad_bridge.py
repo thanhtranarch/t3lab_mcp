@@ -308,6 +308,18 @@ def tapir(name, parameters=None):
         raise
 
 
+def tapir_renamed(names, parameters=None):
+    """A read command that Tapir renamed: names newest first, an older name only when this Tapir refused the newer one.
+    When it knows none of them, the answer is about the first (the current) name."""
+    first = None
+    for name in names:
+        try:
+            return tapir(name, parameters)
+        except (ArchicadError, ToolError) as ex:
+            first = first or ex
+    raise first
+
+
 def ids(guids, what="elements"):
     if not isinstance(guids, list) or not guids:
         raise ToolError("{} is required: a list of element GUIDs (from query_elements / get_selection).".format(what))
@@ -552,7 +564,7 @@ def t_nav(args):
 
 @tool("list_stories", "List stories", "Stories: index, name, level in mm.", needs_tapir=True)
 def t_stories(args):
-    res = tapir("GetStoryInfo")
+    res = tapir_renamed(("GetStories", "GetStoryInfo"))      # GetStoryInfo: Tapir 1.0.x
     stories = res.get("stories") or []
     return {"rows": [{"index": s.get("index"), "name": s.get("uName") or s.get("name"),
                       "level_mm": round((s.get("level") or 0) * MM, 1)} for s in stories]}
@@ -771,7 +783,8 @@ def t_set_details(args):
 @tool("archicad_command", "Archicad command",
       "Run any Archicad JSON API command (API.*) or Tapir command (tapir=true) with its parameters. Prefer the dedicated tools.",
       props={"command": S("e.g. API.GetElementsByType, or a Tapir command name"), "parameters": {"type": "object", "description": "Its parameters"},
-             "tapir": B("A Tapir command")}, required=("command",), kind="write", action="code")
+             "tapir": B("A Tapir command")}, required=("command",), kind="write", action="code",
+      destructive=True)
 def t_command(args):
     if args.get("tapir"):
         return tapir(args["command"], args.get("parameters"))

@@ -728,7 +728,7 @@
    "annotations": {
     "title": "Archicad command",
     "readOnlyHint": false,
-    "destructiveHint": false,
+    "destructiveHint": true,
     "openWorldHint": false
    }
   },

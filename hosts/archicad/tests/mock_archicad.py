@@ -106,6 +106,12 @@ def answer(cmd, p):
             return ok({"addOnCommandResponse": {"version": TAPIR_VERSION}})
         if name == "GetSelectedElements":
             return ok({"addOnCommandResponse": {"elements": els(["W-1"])}})
+        # renamed in Tapir: GetStoryInfo (uName) in 1.0.x, GetStories (name) since; only one of them is known
+        if name == ("GetStoryInfo" if TAPIR_VERSION.startswith("1.0.") else "GetStories"):
+            label = "uName" if name == "GetStoryInfo" else "name"
+            return ok({"addOnCommandResponse": {"firstStory": 0, "lastStory": 1, "actStory": 0, "skipNullFloor": False, "stories": [
+                {"index": 0, "floorId": 1, "dispOnSections": True, "level": 0, label: "Ground Floor"},
+                {"index": 1, "floorId": 2, "dispOnSections": True, "level": 3.2, label: "Level 1"}]}})
         if name == "GetProjectInfo":
             return ok({"addOnCommandResponse": {"projectName": "Villa", "projectLocation": "C:/Projects/Villa.pln", "isTeamwork": False, "isUntitled": False}})
         if name == "Sleep":
