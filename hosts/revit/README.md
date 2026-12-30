@@ -339,7 +339,13 @@ python -I tests/test_settings.py
 python -I scripts/gen_tools_snapshot.py --check
 python -I scripts/check_tool_scopes.py
 dotnet run --project tests/conductor_test
+python -I tests/smoke_live.py          # needs a running Revit (Windows)
 ```
+
+`smoke_live.py` tests every Revit that is open, one after another (`--year=2025` for one, `--report=<folder>` for a results
+file per year). It only **reads** the model you have open; every write goes to a new model in the background (`%TEMP%`),
+closed without saving and deleted at the end. It covers preview and apply by token, stale tokens, read-back after a write,
+the delete guard and refused code. `tests/test_smoke_live.py` checks the script itself without Revit.
 
 CI (`.github/workflows/release.yml`) builds the six years with `-warnaserror`, runs the tests, **installs for real on a
 Windows runner**, then publishes `T3LabRevitMCP.zip` on every merge to `main`. Notes for agents changing the code: [`AGENTS.md`](AGENTS.md).

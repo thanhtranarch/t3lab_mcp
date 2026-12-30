@@ -23,9 +23,11 @@ Rules:
   description (`Json.Schema` turns `'` into `"`): `python scripts/gen_tools_snapshot.py --check` catches it.
 - After adding or changing a tool: `python scripts/gen_tools_snapshot.py` (the bridge lists the snapshot while Revit is closed).
 - Gates (CI runs them all): build every year (Core, Loader, Scripting) with `-warnaserror`, `python -I scripts/gen_tools_snapshot.py --check`,
-  `python -I tests/smoke_bridge.py`, `python -I tests/test_register.py`, `python -I tests/test_settings.py`, `python -I tests/test_update.py`, `dotnet run --project tests/preview_test`,
+  `python -I tests/smoke_bridge.py`, `python -I tests/test_register.py`, `python -I tests/test_settings.py`, `python -I tests/test_update.py`, `python -I tests/test_smoke_live.py`, `dotnet run --project tests/preview_test`,
   and the Windows install job. After changing `Conductor.cs`: `dotnet run --project tests/conductor_test` (the queue's ordering,
   deadline and one-holder rule, no Revit needed).
+- `tests/smoke_live.py` is the run inside Revit (Windows, every open year, writes only into its own new model). After changing a
+  tool it uses, or the preview or delete rules, keep it and its stand-in `tests/test_smoke_live.py` in step.
 - Every tool declares where it can run (`scope:` in `Registry.Add`): `ToolScope.Any` (default: any open model, also one opened
   in the background, pinned with `revit_document`) or `ToolScope.Active` (the UI: selection, the active view, the Python
   engine). Use `c.ActiveView` (null outside the active model) and `c.RequireUi(...)` / `c.SelectedIds()` for a branch that needs

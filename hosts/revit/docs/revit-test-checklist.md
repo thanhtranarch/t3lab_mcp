@@ -15,6 +15,10 @@ half a day per Revit version.
 - Two ways to drive it. **Harness** (the app, a chat in mode **Ask**): type the prompt shown, check the approval card or
   the change set. **Bridge** (add-in only, no Harness): in a terminal
   `python -I "%APPDATA%\T3LabRevit\bridge.py" call <tool> --json-file=<file>`. Each step says which.
+- **Run the automatic part first**, with every Revit you want to test open: `python -I tests/smoke_live.py
+  --report=docs/revit-test-results` (in `hosts/revit`). It writes one results file per year and
+  covers the bridge side of A1, A3, A6, A7, B1, B2, B3, B10, C1 and C3 in a new model of its own. What stays for a person: the Undo list
+  (A2, A4, D), the Harness cards, C2, E and the other B steps.
 - Record for each step: Pass / Fail / Skip, and for a Fail the text of the answer or a screenshot.
 
 ## Before you start

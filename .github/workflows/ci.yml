@@ -51,6 +51,24 @@ jobs:
           name: ${{ matrix.host }}
           path: dist/
 
+  sketchup-ruby:
+    # The Rubies of the other SketchUp versions (the host job runs 3.2, SketchUp 2024-2026).
+    name: sketchup (Ruby ${{ matrix.ruby }})
+    strategy:
+      fail-fast: false
+      matrix:
+        ruby: ["2.7", "3.4"]        # SketchUp 2021-2023, SketchUp 2027
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ${{ matrix.ruby }}
+      - run: python tools/dev.py test sketchup
+
   windows-on-arm:
     # The bridge, MCP Connection, the Agent Bar and the client registration on a native ARM64 Python. The add-ins and
     # agents stay x64 like the apps themselves (Windows runs both under emulation); no host app here to load them.
@@ -211,7 +229,7 @@ jobs:
 
   release:
     # A push to main publishes a new version. A version already published is left as it is; Run workflow replaces its files.
-    needs: [windows-on-arm, install-on-windows]
+    needs: [sketchup-ruby, windows-on-arm, install-on-windows]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:

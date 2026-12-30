@@ -28,6 +28,7 @@ BUILD = os.path.join(ROOT, "build")
 DIST = os.path.join(ROOT, "dist")
 MANIFEST = ".staged.json"
 PY = [sys.executable, "-I"]
+RUBY = ["ruby", "--disable=gems"]       # only what Ruby itself brings: a gem that SketchUp does not ship fails here
 DOTNET_TESTS = [["dotnet", "run", "--project", "tests/conductor_test", "-nologo"],
                 ["dotnet", "run", "--project", "tests/preview_test", "-nologo"]]
 # the same Python tests in every host, also run on Windows
@@ -45,7 +46,8 @@ HOSTS = {
     "revit": dict(
         build=cs(["T3LabRevit.Core", "T3LabRevit.Loader", "T3LabRevit.Scripting"], "RevitYear", range(2022, 2028)),
         dotnet=DOTNET_TESTS,
-        python=["scripts/check_tool_scopes.py", "scripts/gen_tools_snapshot.py --check", "tests/test_create_view_kinds.py"],
+        python=["scripts/check_tool_scopes.py", "scripts/gen_tools_snapshot.py --check", "tests/test_create_view_kinds.py",
+                "tests/test_smoke_live.py"],
         version=["src/Directory.Build.props", "src/T3LabRevit.Core/Entry.cs", "bridge/t3lab-host.json", "bridge/t3lab_revit_bridge.py"]),
     "autocad": dict(
         build=cs(["T3LabCAD.Core", "T3LabCAD.Loader"], "AcadSeries", ["R24", "R25", "R26"]),
@@ -58,7 +60,8 @@ HOSTS = {
         version=["src/t3lab_sketchup_mcp.rb", "bridge/t3lab-host.json", "bridge/t3lab_sketchup_bridge.py", "tests/smoke_bridge.py",
                  "tests/fake_sketchup.rb"]),
     "archicad": dict(
-        python=["scripts/gen_tools_snapshot.py --check", "tests/test_preview.py", "tests/test_show_on_model.py"],
+        python=["scripts/gen_tools_snapshot.py --check", "tests/test_preview.py", "tests/test_show_on_model.py",
+                "tests/test_tapir_commands.py"],
         version=["bridge/t3lab-host.json", "bridge/t3lab_archicad_bridge.py", "tests/smoke_bridge.py"]),
     "tekla": dict(
         build=cs(["T3LabTekla.Agent"], "TeklaVersion", range(2023, 2027)),
@@ -131,7 +134,7 @@ def test(host, dotnet=True, python_only=False):
         if host == "sketchup" and os.name == "nt":
             cmds = cmds[1:]                                    # its smoke test runs the Ruby server
     else:
-        cmds = [script(t, PY) for t in COMMON + ALSO + h.get("python", [])] + [script(t, ["ruby"]) for t in h.get("ruby", [])]
+        cmds = [script(t, PY) for t in COMMON + ALSO + h.get("python", [])] + [script(t, RUBY) for t in h.get("ruby", [])]
         if h.get("ruby"):
             cmds += [["ruby", "-wc", f] for f in sorted(files(tree)) if f.endswith(".rb")]
         if dotnet:
