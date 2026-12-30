@@ -6,7 +6,8 @@ path = File.expand_path('../bridge/tools_snapshot.json', __dir__)
 tools = T3Lab::SketchUpMCP::Registry.list.reject { |t| TEST_ONLY.include?(t['name']) }
 text = JSON.pretty_generate('tools' => tools) + "\n"
 if ARGV.include?('--check')
-  same = File.exist?(path) && File.read(path, encoding: 'UTF-8') == text
+  # the data, not the text: Ruby 3.4 writes an empty hash as {}, older ones over two lines
+  same = File.exist?(path) && JSON.parse(File.read(path, encoding: 'UTF-8')) == JSON.parse(text)
   puts same ? "tools_snapshot.json up to date (#{tools.length} tools)" : 'tools_snapshot.json is stale: run ruby scripts/gen_tools_snapshot.rb'
   exit(same ? 0 : 1)
 end
