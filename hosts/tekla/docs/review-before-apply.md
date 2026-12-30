@@ -20,8 +20,9 @@ tested by `tests/preview_test`), `Auth.cs` (wire token), the planners at the end
 - **MCP `initialize` (bridge):** `capabilities.experimental["t3lab/reviewBeforeApply"]`.
 
 Geometry and creation (`move_objects`, `copy_objects`, `create_*`, `modify_parts` with `start` / `end`) come later, once a
-computed plan is shown to match a real run on a copy model. `run_macro` and `save_model` never get a preview. `dry_run` or
-`preview_token` sent to them is refused before anything runs (`dry_run_unsupported`, `nothing_ran: true`).
+computed plan is shown to match a real run on a copy model. `run_macro` is shown first, always (section 6). `save_model` never
+gets a preview. `dry_run` or
+`preview_token` sent to `save_model`, or to a geometry or creation tool, is refused before anything runs (`dry_run_unsupported`, `nothing_ran: true`).
 
 ## 1. Preview: the tool's arguments plus `"dry_run": true`
 
@@ -103,11 +104,32 @@ The bridge sends `dry_run` or `preview_token` only to an agent whose live `healt
 nothing; `dry_run: false` or an empty token is sent as a plain call without them. A preview call goes to one agent with no
 fail-over (the token lives in that agent).
 
+## 6. `run_macro`: the code is shown before it runs
+
+A macro is a C# file that can do anything, so what it changes cannot be computed. What can be shown is its code.
+`run_macro` without a `preview_token` therefore **never runs the macro**, whatever `dry_run` says. It answers one row per file:
+
+```json
+"changes": [{"id": "Demo.cs", "category": "macro", "name": "C:\\...\\macros\\modeling\\Demo.cs", "field": "run", "after": "<the C# code>"}],
+"state_check": "the content of the macro file"
+```
+
+- The same call with the `preview_token` runs it once. The token is bound to the SHA-256 of the whole file: a macro that was
+  edited after it was shown is refused (`stale_preview`, `model_changed`).
+- The file is looked for in every folder of `XS_MACRO_DIRECTORY` (its `modeling` folder first), then in the model folder. A name in more than one folder:
+  every file is shown, with a warning. No file found: the macro is not run, and the error says where it looked.
+- Code longer than 60000 characters is cut in the answer, with a warning; the token still covers the whole file.
+- The bridge also asks for the code first, and does not send `run_macro` at all to an older agent, which would run it at once
+  (`dry_run_unsupported`: restart Tekla Structures).
+- Code: `MacroSource.cs` (finding and reading, tested by `tests/preview_test`) and `PlanMacro` in `Tools.cs`.
+
 ## Not verified inside Tekla
 
 CI builds every Tekla version and runs `tests/preview_test` and `tests/smoke_bridge.py`, none with Tekla. NEEDS
 VERIFICATION in Tekla:
 
+- `run_macro`: that `XS_MACRO_DIRECTORY` as read through `GetAdvancedOption` leads to the folders Tekla itself uses, that the file shown
+  is the one `Operation.RunMacro` starts, and a drawing macro (`..\drawings\Name.cs`);
 - that edits of a failed call stay pending and are committed by the next `CommitChanges()` (the reason for section 3);
 - that several edits in one `CommitChanges(message)` are one undo step, and whether the undo list shows the message;
 - that `ModelInfo.ModelPath` is the model folder, and `SelectModelObject` answers null for a deleted id;

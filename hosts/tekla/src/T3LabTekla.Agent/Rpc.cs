@@ -153,9 +153,10 @@ namespace T3LabTekla.Agent
             object unsupported = PreviewUnsupported(def, args);
             if (unsupported != null) return unsupported;
             // review before apply: dry_run wins over preview_token (the token is then not used up)
-            bool dryRun = def.Preview && IsDryRun(args);
-            string token = def.Preview && !dryRun ? args.Str(Preview.PreviewTokenArg) : null;
+            string token = def.Preview ? args.Str(Preview.PreviewTokenArg) : null;
             if (string.IsNullOrWhiteSpace(token)) token = null;
+            bool dryRun = def.Preview && (IsDryRun(args) || (def.ReviewFirst && token == null));   // run_macro never runs unseen
+            if (dryRun) token = null;
             Interlocked.Increment(ref Entry.CallCount);
             var sw = Stopwatch.StartNew();
             string outcome = dryRun ? "dry run" : token != null ? "applied preview" : "ok";

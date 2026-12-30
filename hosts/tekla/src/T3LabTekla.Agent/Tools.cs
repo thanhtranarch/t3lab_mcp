@@ -610,14 +610,54 @@ namespace T3LabTekla.Agent
                     return new Dictionary<string, object> { ["file"] = path, ["exists"] = File.Exists(path) };
                 }, writesFiles: true);
 
-            Registry.Add("run_macro", "Run macro", ToolKind.Write,
-                "Run a Tekla macro (a .cs file in the macro folders) by name. Any action Tekla can do: only for clients a person watches.",
-                ObjR("name", P("name", Str("Macro file name, e.g. MyMacro.cs"))),
-                (m, a) =>
-                {
-                    Tk.Do(() => Operation.RunMacro(a.ReqStr("name")), "Starting the macro");
-                    return new Dictionary<string, object> { ["started"] = a.Str("name") };
-                });
+            Registry.AddPlanned("run_macro", "Run macro",
+                "Run a Tekla macro (a .cs file in the macro folders) by name, in two calls. The first shows its code (changes[].after) and " +
+                "returns a preview_token; nothing runs. Show the code to the user; when they agree, call again with the same name and the " +
+                "preview_token to run it. Any action Tekla can do: only for clients a person watches.",
+                ObjR("name", P("name", Str("Macro file name, e.g. MyMacro.cs, or ../drawings/MyMacro.cs for a drawing macro"))),
+                PlanMacro, destructive: true, reviewFirst: true);
+        }
+
+        /// <summary>An advanced option of the running Tekla, or null.</summary>
+        static string Option(string name)
+        {
+            string value = "";
+            try { return Tekla.Structures.TeklaStructuresSettings.GetAdvancedOption(name, ref value) && !string.IsNullOrEmpty(value) ? value : null; }
+            catch (Exception) { return null; }
+        }
+
+        /// <summary>
+        /// run_macro: one row per file the name can mean, its code as "after". The token is bound to the content of every one, so
+        /// a macro edited after it was shown does not run.
+        /// </summary>
+        static Plan PlanMacro(Model m, Args a)
+        {
+            string name = a.ReqStr("name");
+            List<string> folders = MacroSource.Folders(Option("XS_MACRO_DIRECTORY"),
+                n => Option(n) ?? Environment.GetEnvironmentVariable(n), m.GetInfo().ModelPath);
+            List<MacroFile> files = MacroSource.Find(name, folders);
+            if (files.Count == 0)
+                throw new ToolError($"No macro file {name} to show, so it was not run. Looked in {string.Join("; ", folders)} (and modeling below each).");
+            var plan = new Plan
+            {
+                EffectsKnown = false,
+                StateCheck = "the content of the macro file",
+                Note = "Nothing was run. This is the macro's code. When the user agrees, call run_macro again with the same name and preview_token " +
+                       $"(once, within {(int)Preview.Tokens.Ttl.TotalMinutes} min, while the file stays as it is).",
+            };
+            foreach (MacroFile f in files)
+                plan.Fields.Add(new PlanRow { Key = Path.GetFileName(f.Path), Category = "macro", Name = f.Path, Field = "run", After = f.Code });
+            plan.State.AddRange(MacroSource.State(files));
+            plan.Warn("A macro can do anything the user can in Tekla, and start other programs. What it changes is not known before it runs.");
+            if (files.Count > 1) plan.Warn("This name exists in more than one macro folder. Tekla runs one of them; check all the code shown.");
+            if (files.Any(f => f.Cut)) plan.Warn("The code is longer than what is shown: read the rest in the file before it runs.");
+            plan.Result = new Dictionary<string, object> { ["macro"] = name };
+            plan.Execute = () =>
+            {
+                Tk.Do(() => Operation.RunMacro(name.Replace('/', '\\')), "Starting the macro");
+                return new Dictionary<string, object> { ["started"] = name };
+            };
+            return plan;
         }
     }
 }

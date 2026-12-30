@@ -224,6 +224,46 @@ def main():
             check("guard: dry_run=false is a plain call (sent without it)", not res.get("isError") and st["writes"] == 1, (res, st))
         finally:
             old.kill()
+
+        # run_macro: the first call shows the code, only the preview_token runs it, and never on an agent that cannot show it
+        macros = os.path.join(appdata, "T3LabTekla", "mock_macros", "modeling")
+        os.makedirs(macros)
+        code = "public class Script { public static void Run(IScript akit) { /* Xin ch\u00e0o */ } }"
+        with open(os.path.join(macros, "Hello.cs"), "w", encoding="utf-8") as f:
+            f.write(code)
+        x = Client(env, "--tier=experimental")
+        x.request("initialize", {"protocolVersion": "2025-06-18", "clientInfo": {"name": "claude-ai", "version": "1"}})
+        tool = {t["name"]: t for t in x.request("tools/list")["result"]["tools"]}["run_macro"]
+        check("run_macro: destructive, takes a preview_token", tool["annotations"]["destructiveHint"] is True and "preview_token" in tool["inputSchema"]["properties"], tool)
+        ran = lambda **pin: json.loads(text(x.call("get_status", pin)))["macros"]  # noqa: E731
+        pv = json.loads(text(x.call("run_macro", {"name": "Hello.cs"})))
+        check("run_macro without a token: the code and a token, nothing ran", pv.get("dry_run") is True and pv["changes"][0]["after"] == code
+              and pv["preview_token"].startswith("pv1:") and ran() == [], pv)
+        pv2 = json.loads(text(x.call("run_macro", {"name": "Hello.cs", "dry_run": False, "preview_token": ""})))
+        check("run_macro with dry_run=false and no token: still only shows", pv2.get("dry_run") is True and ran() == [], pv2)
+        res = json.loads(text(x.call("run_macro", {"name": "Hello.cs", "preview_token": pv["preview_token"]})))
+        check("run_macro with the token: runs once", res.get("applied_preview") is True and ran() == ["Hello.cs"], res)
+        body = json.loads(text(x.call("run_macro", {"name": "Hello.cs", "preview_token": pv["preview_token"]})))
+        check("run_macro: a used token runs nothing", body.get("reason") == "already_used" and ran() == ["Hello.cs"], body)
+        with open(os.path.join(macros, "Hello.cs"), "a", encoding="utf-8") as f:
+            f.write("// changed")
+        body = json.loads(text(x.call("run_macro", {"name": "Hello.cs", "preview_token": pv2["preview_token"]})))
+        check("run_macro: a file changed since it was shown does not run", body.get("reason") == "model_changed" and ran() == ["Hello.cs"], body)
+        pv = json.loads(text(x.call("run_macro", {"name": "Nope.cs"})))
+        check("run_macro: a file that is not there gets no token", pv.get("can_apply") is False and pv.get("preview_token") is None, pv)
+        for was in ("1", "1.3.1"):
+            old = subprocess.Popen([sys.executable, "-I", FAKE], env=dict(env, T3LABTEKLA_PORT_RANGE="{0}-{0}".format(OLD_PORT), T3LABTEKLA_MOCK_OLD=was),
+                                   stdout=subprocess.PIPE)
+            try:
+                old.stdout.readline()
+                for extra in ({}, {"dry_run": False}, {"preview_token": "pv1:" + "0" * 64}):
+                    body = json.loads(text(x.call("run_macro", dict(extra, name="Hello.cs", tekla_port=OLD_PORT))))
+                    check("guard: run_macro {} never reaches an older agent ({})".format(sorted(extra), was),
+                          body.get("error_code") == "dry_run_unsupported" and body.get("nothing_ran") is True and ran(tekla_port=OLD_PORT) == [], body)
+            finally:
+                old.kill()
+                old.wait()
+        x.close()
         c.close()
 
         act = os.path.join(appdata, "T3LabTekla", "activity.jsonl")

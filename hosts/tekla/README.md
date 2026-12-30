@@ -38,7 +38,7 @@ Part of the T3Lab MCP family. All five share one bridge design, MCP Connection, 
 - **Model:** beams (also columns, panels, footings), columns, plates, grids, bolts, welds.
 - **Edit / delete:** change parts, user-defined attributes (UDAs), phases; move, copy, delete; select objects for you.
 - **Files:** save the model, run a report template to a file.
-- **Macros:** `run_macro` runs a Tekla macro (tier `experimental` only).
+- **Macros:** `run_macro` shows a Tekla macro's code first and runs it after your yes (tier `experimental` only).
 
 **Review before apply** (`modify_parts` except start / end, `set_user_properties`, `set_phase`, `delete_objects`): call with
 `dry_run: true` to get the list of changes (computed from the current values, not run in Tekla: `preview_fidelity: "computed"`)
@@ -138,7 +138,7 @@ Tekla has no bar of its own: **Agent Cursors for Tekla is the T3Lab Agent Bar** 
 | Create | `create_beam` (beam, column, panel, footing), `create_column`, `create_plate`, `create_grid`, `create_bolts`, `create_weld` |
 | Edit / delete | `modify_parts`, `set_user_properties` (UDAs), `set_phase`, `move_objects`, `copy_objects`, `delete_objects`, `select_objects` |
 | Files | `save_model`, `create_report` (a report template to a file) |
-| **Macro** | **`run_macro`**: runs a Tekla macro (a .cs file in the macro folders) by name (tier `experimental` only) |
+| **Macro** | **`run_macro`**: a Tekla macro (a .cs file in the macro folders) by name: the first call only shows its code, the second one, with the `preview_token`, runs it (tier `experimental` only) |
 | Bridge | `t3lab_narrate`, `agent_cursors` (status · on · pause), `list_tekla_instances`, `switch_tekla_instance` |
 
 ### Example requests
@@ -220,7 +220,8 @@ Every T3Lab MCP can run on the same PC, and T3Lab (pyRevit) too. Nothing is shar
 - **Pause** refuses every tool that changes the model or writes files; read tools still run. Only you resume.
 - The tier decides what an AI app may do (MCP Connection); `run_macro` needs `experimental`.
 
-- `run_macro` needs the tier `experimental` and an AI app with a person watching.
+- `run_macro` needs the tier `experimental` and an AI app with a person watching. It never runs at once: the first call shows
+  the macro's code, and a macro edited after that has to be shown again.
 - The agent ships the Tekla Open API DLLs from NuGet (Trimble): check the Tekla Open API terms before a wide release.
 
 ## Build and test
